@@ -106,6 +106,9 @@ export const createDefaultAdmin = async () => {
         `${ADMIN_PASSWORD_ENV} must be at least ${MIN_PASSWORD_LENGTH} characters long`,
       );
     }
+    if (envPassword !== undefined && Buffer.byteLength(envPassword, 'utf8') > MAX_PASSWORD_BYTES) {
+      throw new Error(`${ADMIN_PASSWORD_ENV} must be at most ${MAX_PASSWORD_BYTES} bytes long`);
+    }
     const password = envPassword ?? crypto.randomBytes(18).toString('base64url');
     await db.createUser(INITIAL_ADMIN_USERNAME, password, 'admin@place.com', 'none', true);
     if (envPassword) {

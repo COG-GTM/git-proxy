@@ -100,6 +100,12 @@ describe('createDefaultAdmin', () => {
     expect(logged).not.toContain(envPassword);
   });
 
+  it(`rejects a ${ADMIN_PASSWORD_ENV} longer than 72 bytes`, async () => {
+    process.env[ADMIN_PASSWORD_ENV] = 'a'.repeat(73);
+    await expect(createDefaultAdmin()).rejects.toThrow(ADMIN_PASSWORD_ENV);
+    expect(await db.findUser('admin')).toBeNull();
+  });
+
   it(`rejects a ${ADMIN_PASSWORD_ENV} shorter than 8 characters`, async () => {
     process.env[ADMIN_PASSWORD_ENV] = 'admin';
     await expect(createDefaultAdmin()).rejects.toThrow(ADMIN_PASSWORD_ENV);
