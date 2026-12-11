@@ -32,11 +32,11 @@ The `ID` for your push corresponds to the last part of the URL:
 
 #### 2. Authenticate with the API
 
-Use the initial `admin` account to obtain a cookie. Its password is the value of `GIT_PROXY_ADMIN_PASSWORD` if set when GitProxy first started, otherwise the generated password printed once to the server log. The cookie value is saved to a file (`git-proxy-cookie`):
+Use the initial `admin` account to obtain a cookie. Replace `<admin-password>` with its password: the value of `GIT_PROXY_ADMIN_PASSWORD` if set when GitProxy first started, otherwise the generated password printed once to the server log. The cookie value is saved to a file (`git-proxy-cookie`):
 
 ```bash
 curl -H "Content-Type: application/json" -c git-proxy-cookie -X POST \
-  -d "{\"username\":\"admin\",\"password\":\"${GIT_PROXY_ADMIN_PASSWORD}\"}" http://localhost:8080/auth/login
+  -d '{"username":"admin","password":"<admin-password>"}' http://localhost:8080/auth/login
 ```
 
 #### 3. Retrieve push with `ID` from database
@@ -102,7 +102,7 @@ The `ID` for your push corresponds to the last part of the URL:
 Use the initial `admin` account (see [Authenticate with the API](/docs/quickstart/approve#2-authenticate-with-the-api)) to authenticate and obtain a cookie. The cookie value is saved to a file (`git-proxy-cookie`):
 
 ```bash
-$ npx -- @finos/git-proxy-cli login --username admin --password "$GIT_PROXY_ADMIN_PASSWORD"
+$ npx -- @finos/git-proxy-cli login --username admin --password '<admin-password>'
 Login "admin" <admin@place.com> (admin): OK
 ```
 
@@ -157,11 +157,11 @@ Logout: OK
 http://localhost:8080/login
 ```
 
-Fill in the form using the following credentials:
+Fill in the form using the following credentials, where `<admin-password>` is the initial admin password described in [Authenticate with the API](/docs/quickstart/approve#2-authenticate-with-the-api):
 
 ```
 Username: admin
-Password: admin
+Password: <admin-password>
 ```
 
 Once submitted, you should be logged in as administrator 💪

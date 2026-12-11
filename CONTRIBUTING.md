@@ -320,10 +320,11 @@ The git server includes a data capture system that records raw git protocol data
 [Cypress](https://docs.cypress.io) tests exercise the dashboard UI end-to-end.
 
 ```bash
-# Start the app first
+# Start the app first, on a fresh database, with a known initial admin password
+export GIT_PROXY_ADMIN_PASSWORD=$(openssl rand -hex 24)
 npm start
 
-# Then, in another terminal:
+# Then, in another terminal with the same GIT_PROXY_ADMIN_PASSWORD exported:
 npm run cypress:open   # Interactive test runner (recommended for development)
 npm run cypress:run    # Headless mode (used in CI)
 ```
