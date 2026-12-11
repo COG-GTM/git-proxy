@@ -101,6 +101,11 @@ Cypress.Commands.add('createUser', (username, password, email, gitAccount) => {
       url: `${getApiBaseUrl()}/api/auth/create-user`,
       headers: { 'X-CSRF-TOKEN': csrfToken },
       body: { username, password, email, gitAccount, admin: false },
+      failOnStatusCode: false,
+    }).then((res) => {
+      if (res.status !== 201) {
+        expect(res.body?.message, 'create-user response').to.include('already exists');
+      }
     });
   });
 });
