@@ -91,8 +91,15 @@ const LEGACY_DEFAULT_CREDENTIALS = [
  */
 export const createDefaultAdmin = async () => {
   // Directory (AD/OIDC) admins have no local password and cannot sign in with local auth.
-  const localAdmins = (await db.getUsers({ admin: true })).filter((u) => u.password);
-  if (localAdmins.length === 0 && !(await db.findUser(INITIAL_ADMIN_USERNAME))) {
+  // getUsers omits password hashes on some backends, so look each admin up with findUser.
+  let hasLocalAdmin = false;
+  for (const admin of await db.getUsers({ admin: true })) {
+    if ((await db.findUser(admin.username))?.password) {
+      hasLocalAdmin = true;
+      break;
+    }
+  }
+  if (!hasLocalAdmin && !(await db.findUser(INITIAL_ADMIN_USERNAME))) {
     const envPassword = process.env[ADMIN_PASSWORD_ENV];
     if (envPassword !== undefined && envPassword.length < MIN_PASSWORD_LENGTH) {
       throw new Error(

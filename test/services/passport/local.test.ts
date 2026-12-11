@@ -114,6 +114,17 @@ describe('createDefaultAdmin', () => {
     expect(await db.findUser('admin')).toBeNull();
   });
 
+  it('does not recreate admin when getUsers omits password hashes (MongoDB)', async () => {
+    await db.createUser('alice', 'alice-password', 'alice@example.com', 'alice', true);
+    const admins = (await db.getUsers({ admin: true })).map(({ password, ...rest }) => rest);
+    const spy = vi.spyOn(db, 'getUsers').mockResolvedValue(admins as never);
+
+    await createDefaultAdmin();
+
+    spy.mockRestore();
+    expect(await db.findUser('admin')).toBeNull();
+  });
+
   it('creates the initial admin when the only admins have no local password', async () => {
     await db.createUser('oidc-admin', '', 'oidc-admin@example.com', 'oidc-admin', true, 'oidc-1');
 
