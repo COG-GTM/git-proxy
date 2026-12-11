@@ -17,11 +17,12 @@
 describe('Repo', () => {
   let cookies;
   let repoName;
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const regularUser = {
-    username: 'regular-user',
-    password: `pw-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    email: 'regular-user@example.com',
-    gitAccount: 'regular-user',
+    username: `regular-user-${suffix}`,
+    password: `pw-${suffix}`,
+    email: `regular-user-${suffix}@example.com`,
+    gitAccount: `regular-user-${suffix}`,
   };
 
   before(() => {

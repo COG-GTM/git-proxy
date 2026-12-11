@@ -95,11 +95,13 @@ Cypress.Commands.add('getCSRFToken', () => {
 });
 
 Cypress.Commands.add('createUser', (username, password, email, gitAccount) => {
-  cy.request({
-    method: 'POST',
-    url: `${getApiBaseUrl()}/api/auth/create-user`,
-    body: { username, password, email, gitAccount, admin: false },
-    failOnStatusCode: false,
+  cy.getCSRFToken().then((csrfToken) => {
+    cy.request({
+      method: 'POST',
+      url: `${getApiBaseUrl()}/api/auth/create-user`,
+      headers: { 'X-CSRF-TOKEN': csrfToken },
+      body: { username, password, email, gitAccount, admin: false },
+    });
   });
 });
 
