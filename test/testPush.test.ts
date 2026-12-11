@@ -54,6 +54,8 @@ TEST_PUSH.userEmail = TEST_EMAIL_2;
 TEST_PUSH.blockedMessage =
   '\n\n\nGitProxy has received your push:\n\nhttp://localhost:8080/requests/0000000000000000000000000000000000000000__1744380874110\n\n\n';
 
+const ADMIN_PASSWORD = process.env.GIT_PROXY_ADMIN_PASSWORD!;
+
 describe('Push API', () => {
   let app: Express;
   let cookie: string | null = null;
@@ -76,7 +78,7 @@ describe('Push API', () => {
 
   const loginAsApprover = () => login(TEST_USERNAME_1, TEST_PASSWORD_1);
   const loginAsCommitter = () => login(TEST_USERNAME_2, TEST_PASSWORD_2);
-  const loginAsAdmin = () => login('admin', 'admin');
+  const loginAsAdmin = () => login('admin', ADMIN_PASSWORD);
 
   const logout = async () => {
     const res = await request(app).post('/api/auth/logout').set('Cookie', `${cookie}`);

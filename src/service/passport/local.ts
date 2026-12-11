@@ -15,6 +15,7 @@
  */
 
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { IVerifyOptions, Strategy as LocalStrategy } from 'passport-local';
 import type { PassportStatic } from 'passport';
 import * as db from '../../db';
@@ -70,23 +71,52 @@ export const configure = async (passport: PassportStatic): Promise<PassportStati
   return passport;
 };
 
+export const INITIAL_ADMIN_USERNAME = 'admin';
+export const ADMIN_PASSWORD_ENV = 'GIT_PROXY_ADMIN_PASSWORD';
+export const MIN_PASSWORD_LENGTH = 8;
+
+// Credentials seeded by earlier releases; still checked so existing installs are warned.
+const LEGACY_DEFAULT_CREDENTIALS = [
+  { username: 'admin', password: 'admin' },
+  { username: 'user', password: 'user' },
+];
+
 /**
- * Create the default admin and regular test users.
+ * Create the initial admin account if no admin exists yet.
+ *
+ * The password is read from GIT_PROXY_ADMIN_PASSWORD or, when unset, randomly
+ * generated and printed once. No fixed password is ever seeded.
  */
 export const createDefaultAdmin = async () => {
-  const createIfNotExists = async (
-    username: string,
-    password: string,
-    email: string,
-    type: string,
-    isAdmin: boolean,
-  ) => {
-    const user = await db.findUser(username);
-    if (!user) {
-      await db.createUser(username, password, email, type, isAdmin);
+  const admins = await db.getUsers({ admin: true });
+  if (admins.length === 0 && !(await db.findUser(INITIAL_ADMIN_USERNAME))) {
+    const envPassword = process.env[ADMIN_PASSWORD_ENV];
+    if (envPassword !== undefined && envPassword.length < MIN_PASSWORD_LENGTH) {
+      throw new Error(
+        `${ADMIN_PASSWORD_ENV} must be at least ${MIN_PASSWORD_LENGTH} characters long`,
+      );
     }
-  };
+    const password = envPassword ?? crypto.randomBytes(18).toString('base64url');
+    await db.createUser(INITIAL_ADMIN_USERNAME, password, 'admin@place.com', 'none', true);
+    if (envPassword) {
+      console.log(
+        `Created initial admin user "${INITIAL_ADMIN_USERNAME}" with the password from ${ADMIN_PASSWORD_ENV}`,
+      );
+    } else {
+      console.log(
+        `Created initial admin user "${INITIAL_ADMIN_USERNAME}" with generated password: ${password}\n` +
+          'This password is shown only once. Change it with POST /api/auth/change-password.',
+      );
+    }
+  }
 
-  await createIfNotExists('admin', 'admin', 'admin@place.com', 'none', true);
-  await createIfNotExists('user', 'user', 'user@place.com', 'none', false);
+  for (const { username, password } of LEGACY_DEFAULT_CREDENTIALS) {
+    const user = await db.findUser(username);
+    if (user?.password && (await bcrypt.compare(password, user.password))) {
+      console.warn(
+        `WARNING: user "${username}" still uses its well-known default password. ` +
+          'Change it with POST /api/auth/change-password or delete the account.',
+      );
+    }
+  }
 };

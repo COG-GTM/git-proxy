@@ -59,6 +59,8 @@ const fetchRepoOrThrow = async (url: string) => {
   return repo;
 };
 
+const ADMIN_PASSWORD = process.env.GIT_PROXY_ADMIN_PASSWORD!;
+
 describe('add new repo', () => {
   let app: Express;
   let proxy: Proxy;
@@ -115,7 +117,7 @@ describe('add new repo', () => {
     // Login once in beforeAll
     const res = await request(app).post('/api/auth/login').send({
       username: 'admin',
-      password: 'admin',
+      password: ADMIN_PASSWORD,
     });
     setCookie(res);
   });
@@ -454,7 +456,7 @@ describe('repo routes - edge cases', () => {
     // Login as admin and set cookies
     const adminRes = await request(app).post('/api/auth/login').send({
       username: 'admin',
-      password: 'admin',
+      password: ADMIN_PASSWORD,
     });
     setCookie(adminRes, 'admin');
 

@@ -14,10 +14,16 @@
  * limitations under the License.
  */
 
+import crypto from 'crypto';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    env: {
+      // Random per run: no fixed admin password is ever seeded or committed.
+      GIT_PROXY_ADMIN_PASSWORD:
+        process.env.GIT_PROXY_ADMIN_PASSWORD ?? crypto.randomBytes(18).toString('base64url'),
+    },
     pool: 'forks',
     poolOptions: {
       forks: {

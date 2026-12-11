@@ -17,10 +17,22 @@
 describe('Repo', () => {
   let cookies;
   let repoName;
+  const regularUser = {
+    username: 'regular-user',
+    password: `pw-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    email: 'regular-user@example.com',
+    gitAccount: 'regular-user',
+  };
 
   before(() => {
-    cy.login('admin', 'admin');
+    cy.login('admin', Cypress.env('ADMIN_PASSWORD'));
     cy.cleanupTestRepos();
+    cy.createUser(
+      regularUser.username,
+      regularUser.password,
+      regularUser.email,
+      regularUser.gitAccount,
+    );
     cy.logout();
   });
 
@@ -38,7 +50,7 @@ describe('Repo', () => {
 
   describe('Regular users', () => {
     beforeEach(() => {
-      cy.login('user', 'user');
+      cy.login(regularUser.username, regularUser.password);
 
       cy.visit('/dashboard/repo');
     });
@@ -56,7 +68,7 @@ describe('Repo', () => {
 
   describe('Admin users', () => {
     beforeEach(() => {
-      cy.login('admin', 'admin');
+      cy.login('admin', Cypress.env('ADMIN_PASSWORD'));
 
       cy.visit('/dashboard/repo');
     });
@@ -99,7 +111,7 @@ describe('Repo', () => {
     let repoId;
 
     before(() => {
-      cy.login('admin', 'admin');
+      cy.login('admin', Cypress.env('ADMIN_PASSWORD'));
 
       // Create a new repo
       cy.getCSRFToken().then((csrfToken) => {

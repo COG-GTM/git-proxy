@@ -27,7 +27,8 @@ describe('Git Proxy E2E - Repository Push Tests', () => {
   // Test users matching the localgit Apache basic auth setup
   const adminUser = {
     username: 'admin',
-    password: 'admin', // Default admin password in git-proxy
+    // Set on the git-proxy container and the test runner by CI
+    password: process.env.GIT_PROXY_ADMIN_PASSWORD!,
   };
 
   const authorizedUser = {

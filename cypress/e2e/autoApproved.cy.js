@@ -18,7 +18,7 @@ import moment from 'moment';
 
 describe('Auto-Approved Push Test', () => {
   beforeEach(() => {
-    cy.login('admin', 'admin');
+    cy.login('admin', Cypress.env('ADMIN_PASSWORD'));
 
     cy.intercept('GET', '/api/v1/push/123', {
       statusCode: 200,
