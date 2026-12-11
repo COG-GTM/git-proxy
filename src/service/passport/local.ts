@@ -74,6 +74,8 @@ export const configure = async (passport: PassportStatic): Promise<PassportStati
 export const INITIAL_ADMIN_USERNAME = 'admin';
 export const ADMIN_PASSWORD_ENV = 'GIT_PROXY_ADMIN_PASSWORD';
 export const MIN_PASSWORD_LENGTH = 8;
+// bcrypt ignores input beyond 72 bytes.
+export const MAX_PASSWORD_BYTES = 72;
 
 // Credentials seeded by earlier releases; still checked so existing installs are warned.
 const LEGACY_DEFAULT_CREDENTIALS = [
@@ -88,8 +90,9 @@ const LEGACY_DEFAULT_CREDENTIALS = [
  * generated and printed once. No fixed password is ever seeded.
  */
 export const createDefaultAdmin = async () => {
-  const admins = await db.getUsers({ admin: true });
-  if (admins.length === 0 && !(await db.findUser(INITIAL_ADMIN_USERNAME))) {
+  // Directory (AD/OIDC) admins have no local password and cannot sign in with local auth.
+  const localAdmins = (await db.getUsers({ admin: true })).filter((u) => u.password);
+  if (localAdmins.length === 0 && !(await db.findUser(INITIAL_ADMIN_USERNAME))) {
     const envPassword = process.env[ADMIN_PASSWORD_ENV];
     if (envPassword !== undefined && envPassword.length < MIN_PASSWORD_LENGTH) {
       throw new Error(

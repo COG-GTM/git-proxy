@@ -114,6 +114,14 @@ describe('createDefaultAdmin', () => {
     expect(await db.findUser('admin')).toBeNull();
   });
 
+  it('creates the initial admin when the only admins have no local password', async () => {
+    await db.createUser('oidc-admin', '', 'oidc-admin@example.com', 'oidc-admin', true, 'oidc-1');
+
+    await createDefaultAdmin();
+
+    expect(await db.findUser('admin')).not.toBeNull();
+  });
+
   it('warns when an existing account still uses a legacy default password', async () => {
     await db.createUser('admin', 'admin', 'admin@place.com', 'none', true);
     await db.createUser('user', 'user', 'user@place.com', 'none', false);

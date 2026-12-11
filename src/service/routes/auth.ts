@@ -262,6 +262,16 @@ router.post('/change-password', async (req: Request, res: Response) => {
       return;
     }
 
+    if (Buffer.byteLength(newPassword, 'utf8') > passportLocal.MAX_PASSWORD_BYTES) {
+      res
+        .status(400)
+        .send({
+          message: `newPassword must be at most ${passportLocal.MAX_PASSWORD_BYTES} bytes long`,
+        })
+        .end();
+      return;
+    }
+
     const user = await db.findUser((req.user as User).username);
     if (!user?.password || !(await bcrypt.compare(currentPassword, user.password))) {
       res.status(403).send({ message: 'Current password is incorrect' }).end();
