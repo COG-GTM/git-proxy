@@ -50,6 +50,9 @@ jobs:
           git config --global user.email "ci@example.com"
           git config --global init.defaultBranch main
 
+      - name: Generate initial admin password
+        run: echo "GIT_PROXY_ADMIN_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+
       - name: Build and start services with Docker Compose
         run: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build --wait
 

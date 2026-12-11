@@ -21,13 +21,15 @@ import { Service } from '../src/service';
 import { Proxy } from '../src/proxy';
 import { Express } from 'express';
 
+const ADMIN_PASSWORD = process.env.GIT_PROXY_ADMIN_PASSWORD!;
+
 describe('login', () => {
   let app: Express;
 
   const loginAsAdmin = async (): Promise<string> => {
     const res = await request(app).post('/api/auth/login').send({
       username: 'admin',
-      password: 'admin',
+      password: ADMIN_PASSWORD,
     });
     expect(res.status).toBe(200);
     expect(res.headers['set-cookie']).toBeDefined();
@@ -92,6 +94,23 @@ describe('login', () => {
       await request(app).post('/api/auth/logout').set('Cookie', cookie);
       const res = await request(app).get('/api/auth/profile').set('Cookie', cookie);
       expect(res.status).toBe(401);
+    });
+
+    it('should reject the legacy default admin/admin credentials', async () => {
+      const res = await request(app).post('/api/auth/login').send({
+        username: 'admin',
+        password: 'admin',
+      });
+      expect(res.status).toBe(401);
+    });
+
+    it('should not seed a user/user account', async () => {
+      const res = await request(app).post('/api/auth/login').send({
+        username: 'user',
+        password: 'user',
+      });
+      expect(res.status).toBe(401);
+      expect(await db.findUser('user')).toBeNull();
     });
 
     it('should fail to login with invalid username', async () => {
@@ -185,7 +204,7 @@ describe('login', () => {
     it('should fail to create user with missing required fields', async () => {
       const loginRes = await request(app).post('/api/auth/login').send({
         username: 'admin',
-        password: 'admin',
+        password: ADMIN_PASSWORD,
       });
 
       const adminCookie = loginRes.headers['set-cookie'][0].split(';')[0];
@@ -205,7 +224,7 @@ describe('login', () => {
     it('should successfully create a new user', async () => {
       const loginRes = await request(app).post('/api/auth/login').send({
         username: 'admin',
-        password: 'admin',
+        password: ADMIN_PASSWORD,
       });
 
       const adminCookie = loginRes.headers['set-cookie'][0].split(';')[0];
@@ -233,7 +252,7 @@ describe('login', () => {
     it('should fail to create user when username already exists', async () => {
       const loginRes = await request(app).post('/api/auth/login').send({
         username: 'admin',
-        password: 'admin',
+        password: ADMIN_PASSWORD,
       });
 
       const adminCookie = loginRes.headers['set-cookie'][0].split(';')[0];

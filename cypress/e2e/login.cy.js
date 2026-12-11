@@ -39,7 +39,10 @@ describe('Login page', () => {
     cy.intercept('GET', '**/api/auth/profile').as('getUser');
 
     cy.get('[data-test="username"]').type('admin');
-    cy.get('[data-test="password"]').type('admin');
+    cy.get('[data-test="password"]').type(Cypress.env('ADMIN_PASSWORD'), {
+      log: false,
+      parseSpecialCharSequences: false,
+    });
     cy.get('[data-test="login"]').click();
 
     cy.wait('@getUser');

@@ -19,6 +19,7 @@ import request from 'supertest';
 import express, { Express, Request, Response } from 'express';
 import authRoutes from '../../../src/service/routes/auth';
 import * as db from '../../../src/db';
+import bcrypt from 'bcryptjs';
 
 const newApp = (username?: string): Express => {
   const app = express();
@@ -301,7 +302,93 @@ describe('Auth API', () => {
           action: 'post',
           uri: '/api/auth/logout',
         },
+        changePassword: {
+          action: 'post',
+          uri: '/api/auth/change-password',
+        },
       });
+    });
+  });
+
+  describe('POST /change-password', () => {
+    const currentPassword = `current-${Math.random().toString(36).slice(2)}`;
+    let updateUserSpy: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(async () => {
+      const hash = await bcrypt.hash(currentPassword, 4);
+      vi.spyOn(db, 'findUser').mockImplementation((username: string) =>
+        Promise.resolve(
+          username === 'alice'
+            ? {
+                username: 'alice',
+                gitAccount: 'alice',
+                email: 'alice@example.com',
+                admin: false,
+                password: hash,
+              }
+            : null,
+        ),
+      );
+      updateUserSpy = vi.spyOn(db, 'updateUser').mockResolvedValue();
+    });
+
+    it('should return 401 if not logged in', async () => {
+      const res = await request(newApp())
+        .post('/auth/change-password')
+        .send({ currentPassword, newPassword: 'a-new-password' });
+      expect(res.status).toBe(401);
+      expect(updateUserSpy).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 if fields are missing', async () => {
+      const res = await request(newApp('alice')).post('/auth/change-password').send({});
+      expect(res.status).toBe(400);
+      expect(updateUserSpy).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 if the new password is too short', async () => {
+      const res = await request(newApp('alice'))
+        .post('/auth/change-password')
+        .send({ currentPassword, newPassword: 'short' });
+      expect(res.status).toBe(400);
+      expect(updateUserSpy).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 if the new password exceeds the bcrypt limit', async () => {
+      const res = await request(newApp('alice'))
+        .post('/auth/change-password')
+        .send({ currentPassword, newPassword: 'a'.repeat(73) });
+      expect(res.status).toBe(400);
+      expect(updateUserSpy).not.toHaveBeenCalled();
+    });
+
+    it('should return 403 if the current password is wrong', async () => {
+      const res = await request(newApp('alice'))
+        .post('/auth/change-password')
+        .send({ currentPassword: 'not-the-password', newPassword: 'a-new-password' });
+      expect(res.status).toBe(403);
+      expect(updateUserSpy).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 if the new password equals the current one', async () => {
+      const res = await request(newApp('alice'))
+        .post('/auth/change-password')
+        .send({ currentPassword, newPassword: currentPassword });
+      expect(res.status).toBe(400);
+      expect(updateUserSpy).not.toHaveBeenCalled();
+    });
+
+    it('should store a bcrypt hash of the new password', async () => {
+      const newPassword = 'a-new-password';
+      const res = await request(newApp('alice'))
+        .post('/auth/change-password')
+        .send({ currentPassword, newPassword });
+      expect(res.status).toBe(200);
+      expect(updateUserSpy).toHaveBeenCalledOnce();
+      const saved = updateUserSpy.mock.calls[0][0] as Partial<db.User>;
+      expect(saved.username).toBe('alice');
+      expect(saved.password).not.toBe(newPassword);
+      expect(await bcrypt.compare(newPassword, saved.password!)).toBe(true);
     });
   });
 

@@ -80,6 +80,9 @@ jobs:
       - name: Build frontend
         run: npm run build-ui
 
+      - name: Generate initial admin password
+        run: echo "GIT_PROXY_ADMIN_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+
       - name: Run cypress test
         uses: cypress-io/github-action@4c06c48f3ffea349b7189aa06dfcda47a9fa7b92 # v7.1.8
         with:

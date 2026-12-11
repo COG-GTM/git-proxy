@@ -47,6 +47,7 @@ const TEST_EMAIL = 'jane.doe@email.com';
 const TEST_GIT_ACCOUNT = 'testGitAccount';
 
 const CLI_PATH = 'npx git-proxy-cli';
+const ADMIN_PASSWORD = process.env.GIT_PROXY_ADMIN_PASSWORD!;
 
 describe('test git-proxy-cli', function () {
   // *** help ***
@@ -124,7 +125,7 @@ describe('test git-proxy-cli', function () {
 
     it('login should fail when server is down', async function () {
       const username = 'admin';
-      const password = 'admin';
+      const password = ADMIN_PASSWORD;
       const cli = `${CLI_PATH} login --username ${username} --password ${password}`;
       const expectedExitCode = 2;
       const expectedMessages = null;
@@ -149,7 +150,7 @@ describe('test git-proxy-cli', function () {
 
     it('login shoud be successful with valid credentials (admin)', async function () {
       const username = 'admin';
-      const password = 'admin';
+      const password = ADMIN_PASSWORD;
       const cli = `${CLI_PATH} login --username ${username} --password ${password}`;
       const expectedExitCode = 0;
       const expectedMessages = [`Login "${username}" <admin@place.com> (admin): OK`];
@@ -192,7 +193,7 @@ describe('test git-proxy-cli', function () {
     it('logout should succeed when server is down (but logged in before)', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
       } finally {
         await helper.closeServer();
       }
@@ -222,7 +223,7 @@ describe('test git-proxy-cli', function () {
     it('logout shoud be successful when authenticated (server is up)', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const cli = `${CLI_PATH} logout`;
         const expectedExitCode = 0;
@@ -256,7 +257,7 @@ describe('test git-proxy-cli', function () {
       try {
         // start server -> login -> stop server
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
       } finally {
         await helper.closeServer();
       }
@@ -298,7 +299,7 @@ describe('test git-proxy-cli', function () {
     it('attempt to authorise should fail when git push ID not found', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const id = GHOST_PUSH_ID;
         const cli = `${CLI_PATH} authorise --id ${id}`;
@@ -333,7 +334,7 @@ describe('test git-proxy-cli', function () {
       try {
         // start server -> login -> stop server
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
       } finally {
         await helper.closeServer();
       }
@@ -376,7 +377,7 @@ describe('test git-proxy-cli', function () {
     it('attempt to cancel should fail when git push ID not found', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const id = GHOST_PUSH_ID;
         const cli = `${CLI_PATH} cancel --id ${id}`;
@@ -397,7 +398,7 @@ describe('test git-proxy-cli', function () {
       try {
         // start server -> login -> stop server
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
       } finally {
         await helper.closeServer();
       }
@@ -422,7 +423,7 @@ describe('test git-proxy-cli', function () {
     it('attempt to ls should fail when invalid option given', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const cli = `${CLI_PATH} ls --invalid`;
         const expectedExitCode = 1;
@@ -456,7 +457,7 @@ describe('test git-proxy-cli', function () {
       try {
         // start server -> login -> stop server
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
       } finally {
         await helper.closeServer();
       }
@@ -498,7 +499,7 @@ describe('test git-proxy-cli', function () {
     it('attempt to reject should fail when git push ID not found', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const id = GHOST_PUSH_ID;
         const cli = `${CLI_PATH} reject --id ${id}`;
@@ -527,7 +528,7 @@ describe('test git-proxy-cli', function () {
       try {
         // start server -> login -> stop server
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
       } finally {
         await helper.closeServer();
       }
@@ -567,7 +568,7 @@ describe('test git-proxy-cli', function () {
     it('attempt to create user should fail with missing required fields', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const cli = `${CLI_PATH} create-user --username newuser --password "" --email new@email.com --gitAccount newgit`;
         const expectedExitCode = 4;
@@ -583,7 +584,7 @@ describe('test git-proxy-cli', function () {
       const uniqueUsername = `newuser_${Date.now()}`;
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const cli = `${CLI_PATH} create-user --username ${uniqueUsername} --password newpass --email ${uniqueUsername}@email.com --gitAccount newgit`;
         const expectedExitCode = 0;
@@ -613,7 +614,7 @@ describe('test git-proxy-cli', function () {
       const uniqueUsername = `newadmin_${Date.now()}`;
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const cli = `${CLI_PATH} create-user --username ${uniqueUsername} --password newpass --email ${uniqueUsername}@email.com --gitAccount newgit --admin`;
         const expectedExitCode = 0;
@@ -660,7 +661,7 @@ describe('test git-proxy-cli', function () {
     it('attempt to ls should list existing push', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const cli = `${CLI_PATH} ls --authorised false --blocked true --canceled false --rejected false`;
         const expectedExitCode = 0;
@@ -683,7 +684,7 @@ describe('test git-proxy-cli', function () {
     it('attempt to ls should not list existing push when filtered for authorised', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const cli = `${CLI_PATH} ls --authorised true`;
         const expectedExitCode = 0;
@@ -698,7 +699,7 @@ describe('test git-proxy-cli', function () {
     it('attempt to ls should not list existing push when filtered for canceled', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const cli = `${CLI_PATH} ls --canceled true`;
         const expectedExitCode = 0;
@@ -713,7 +714,7 @@ describe('test git-proxy-cli', function () {
     it('attempt to ls should not list existing push when filtered for rejected', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const cli = `${CLI_PATH} ls --rejected true`;
         const expectedExitCode = 0;
@@ -728,7 +729,7 @@ describe('test git-proxy-cli', function () {
     it('attempt to ls should not list existing push when filtered for non-blocked', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         const cli = `${CLI_PATH} ls --blocked false`;
         const expectedExitCode = 0;
@@ -743,7 +744,7 @@ describe('test git-proxy-cli', function () {
     it('authorise push and test if appears on authorised list', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         let cli = `${CLI_PATH} ls --authorised true --canceled false --rejected false`;
         let expectedExitCode = 0;
@@ -770,7 +771,7 @@ describe('test git-proxy-cli', function () {
     it('reject push and test if appears on rejected list', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         let cli = `${CLI_PATH} ls --authorised false --canceled false --rejected true`;
         let expectedExitCode = 0;
@@ -797,7 +798,7 @@ describe('test git-proxy-cli', function () {
     it('cancel push and test if appears on canceled list', async function () {
       try {
         await helper.startServer();
-        await helper.runCli(`${CLI_PATH} login --username admin --password admin`);
+        await helper.runCli(`${CLI_PATH} login --username admin --password ${ADMIN_PASSWORD}`);
 
         let cli = `${CLI_PATH} ls --authorised false --canceled true --rejected false`;
         let expectedExitCode = 0;

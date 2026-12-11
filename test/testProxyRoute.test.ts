@@ -62,6 +62,8 @@ afterAll(() => {
   vi.resetModules();
 });
 
+const ADMIN_PASSWORD = process.env.GIT_PROXY_ADMIN_PASSWORD!;
+
 describe('proxy express application', () => {
   let apiApp: Express;
   let proxy: Proxy;
@@ -94,7 +96,7 @@ describe('proxy express application', () => {
 
     const res = await request(apiApp)
       .post('/api/auth/login')
-      .send({ username: 'admin', password: 'admin' });
+      .send({ username: 'admin', password: ADMIN_PASSWORD });
 
     expect(res.headers['set-cookie']).toBeDefined();
     setCookie(res);

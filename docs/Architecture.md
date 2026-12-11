@@ -122,10 +122,12 @@ Currently, three different authentication methods are provided for interacting w
 
 Default username/password auth method. Note that this authentication method does not allow adding users directly from the UI (`/api/auth/create-user` must be used instead).
 
-Default accounts are provided for testing:
+No accounts with fixed passwords are created. On first start, when no admin user exists, an initial `admin` user is created:
 
-- Admin: Username: `admin`, Password: `admin`
-- User: Username: `user`, Password: `user`
+- If the `GIT_PROXY_ADMIN_PASSWORD` environment variable is set (minimum 8 characters), it is used as the password.
+- Otherwise a random password is generated and printed once to the server log.
+
+Logged-in users can change their password with `POST /api/auth/change-password` and a JSON body of `{"currentPassword": "...", "newPassword": "..."}`. When CSRF protection is enabled, also send the value of the `csrf` cookie in an `X-CSRF-TOKEN` header. A warning is logged at startup while an existing `admin` or `user` account still uses the well-known default password from earlier releases.
 
 #### ActiveDirectory
 

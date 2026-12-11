@@ -57,7 +57,7 @@ Cypress.Commands.add('login', (username, password) => {
     cy.intercept('GET', '**/api/auth/profile').as('getUser');
 
     cy.get('[data-test=username]').type(username);
-    cy.get('[data-test=password]').type(password);
+    cy.get('[data-test=password]').type(password, { log: false, parseSpecialCharSequences: false });
     cy.get('[data-test=login]').click();
 
     cy.wait('@getUser');
@@ -95,11 +95,18 @@ Cypress.Commands.add('getCSRFToken', () => {
 });
 
 Cypress.Commands.add('createUser', (username, password, email, gitAccount) => {
-  cy.request({
-    method: 'POST',
-    url: `${getApiBaseUrl()}/api/auth/create-user`,
-    body: { username, password, email, gitAccount, admin: false },
-    failOnStatusCode: false,
+  cy.getCSRFToken().then((csrfToken) => {
+    cy.request({
+      method: 'POST',
+      url: `${getApiBaseUrl()}/api/auth/create-user`,
+      headers: { 'X-CSRF-TOKEN': csrfToken },
+      body: { username, password, email, gitAccount, admin: false },
+      failOnStatusCode: false,
+    }).then((res) => {
+      if (res.status !== 201) {
+        expect(res.body?.message, 'create-user response').to.include('already exists');
+      }
+    });
   });
 });
 
