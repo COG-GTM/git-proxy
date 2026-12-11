@@ -208,6 +208,8 @@ E2E tests perform real git operations against a Dockerized environment. They use
 
 **Prerequisites**: Docker and Docker Compose must be running.
 
+The tests sign in as `admin` with `GIT_PROXY_ADMIN_PASSWORD`, so export the same value used when the Docker Compose services first created their database (see [tests/e2e/README.md](tests/e2e/README.md)).
+
 ```bash
 # Run E2E tests (builds containers, runs tests, tears down)
 npm run test:e2e

@@ -34,6 +34,8 @@ Tests use environment variables for configuration, allowing them to run against 
    docker-compose up -d --build
    ```
 
+   The password is only applied when the database is empty. To rerun with a new password, remove the database volume first with `docker-compose down -v`; otherwise reuse the original value.
+
 2. Run the e2e tests in the same shell, so they use the same `GIT_PROXY_ADMIN_PASSWORD`:
 
    ```bash
@@ -47,6 +49,7 @@ Set environment variables to point to a remote instance:
 ```bash
 export GIT_PROXY_URL=https://your-git-proxy.example.com
 export GIT_PROXY_UI_URL=https://your-git-proxy-ui.example.com
+export GIT_PROXY_ADMIN_PASSWORD=<password of the remote instance's admin user>
 npm run test:e2e
 ```
 
