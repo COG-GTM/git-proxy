@@ -18,6 +18,7 @@ import { randomUUID } from 'crypto';
 import { activityPrimaryStatusFromFlags } from '../activity/activityPrimaryStatus';
 import { Action, Step } from '../proxy/actions';
 import { AttemptReason } from '../proxy/processors/types';
+import { clipText } from './pushStorage';
 
 /** Longest value kept for any free-text field copied onto an attempt record. */
 export const ATTEMPT_TEXT_MAX = 1024;
@@ -37,7 +38,7 @@ const ATTEMPT_MESSAGES: Record<AttemptReason, string> = {
 
 const clip = (value: string | null | undefined): string | null => {
   if (typeof value !== 'string') return null;
-  return value.length > ATTEMPT_TEXT_MAX ? value.slice(0, ATTEMPT_TEXT_MAX) : value;
+  return clipText(value, ATTEMPT_TEXT_MAX);
 };
 
 /**

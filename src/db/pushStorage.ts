@@ -22,8 +22,21 @@ import { toClass } from './helper';
 /** Longest value kept for any text field of `commitSummary.head`. */
 export const COMMIT_SUMMARY_TEXT_MAX = 1024;
 
-const clipText = (value: unknown): string =>
-  typeof value === 'string' ? value.slice(0, COMMIT_SUMMARY_TEXT_MAX) : '';
+/**
+ * Truncates `value` to at most `max` UTF-16 code units without splitting a surrogate pair:
+ * a lone surrogate is invalid in PostgreSQL `jsonb` and would fail the write.
+ * @param {string} value text to truncate
+ * @param {number} max longest length kept
+ * @return {string} the truncated text
+ */
+export const clipText = (value: string, max: number): string => {
+  if (value.length <= max) return value;
+  const end = /[\uD800-\uDBFF]/.test(value.charAt(max - 1)) ? max - 1 : max;
+  return value.slice(0, end);
+};
+
+const clipField = (value: unknown): string =>
+  typeof value === 'string' ? clipText(value, COMMIT_SUMMARY_TEXT_MAX) : '';
 
 /**
  * Builds the bounded digest of `commitData` returned by list queries in its place.
@@ -37,13 +50,13 @@ export const summariseCommits = (commitData: CommitData[] | undefined): CommitSu
   return {
     count: commits.length,
     head: {
-      ...(head.sha ? { sha: clipText(head.sha) } : {}),
-      author: clipText(head.author),
-      authorEmail: clipText(head.authorEmail),
-      committer: clipText(head.committer),
-      committerEmail: clipText(head.committerEmail),
-      commitTimestamp: clipText(head.commitTimestamp),
-      message: clipText(head.message),
+      ...(head.sha ? { sha: clipField(head.sha) } : {}),
+      author: clipField(head.author),
+      authorEmail: clipField(head.authorEmail),
+      committer: clipField(head.committer),
+      committerEmail: clipField(head.committerEmail),
+      commitTimestamp: clipField(head.commitTimestamp),
+      message: clipField(head.message),
     },
   };
 };
