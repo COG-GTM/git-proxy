@@ -223,12 +223,7 @@ describe.runIf(shouldRunMongoTests)('MongoDB Pushes Integration Tests', () => {
 
   describe('authorise', () => {
     it('should authorise a push and update flags', async () => {
-      const action = createTestAction({
-        id: 'authorise-test',
-        authorised: false,
-        canceled: true,
-        rejected: true,
-      });
+      const action = createTestAction({ id: 'authorise-test' });
       await writeAudit(action);
 
       const result = await authorise('authorise-test', { note: 'approved' });
@@ -249,12 +244,7 @@ describe.runIf(shouldRunMongoTests)('MongoDB Pushes Integration Tests', () => {
 
   describe('reject', () => {
     it('should reject a push and update flags', async () => {
-      const action = createTestAction({
-        id: 'reject-test',
-        authorised: true,
-        canceled: true,
-        rejected: false,
-      });
+      const action = createTestAction({ id: 'reject-test' });
       await writeAudit(action);
 
       const result = await reject('reject-test', { reason: 'policy violation' });
@@ -275,12 +265,7 @@ describe.runIf(shouldRunMongoTests)('MongoDB Pushes Integration Tests', () => {
 
   describe('cancel', () => {
     it('should cancel a push and update flags', async () => {
-      const action = createTestAction({
-        id: 'cancel-test',
-        authorised: true,
-        canceled: false,
-        rejected: true,
-      });
+      const action = createTestAction({ id: 'cancel-test' });
       await writeAudit(action);
 
       const result = await cancel('cancel-test');

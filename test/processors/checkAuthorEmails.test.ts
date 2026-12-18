@@ -496,6 +496,38 @@ describe('checkAuthorEmails', () => {
       expect(step.error).toBe(true);
     });
 
+    it.each([
+      ['"evil@example.com"@attacker.io', true],
+      ['"user@attacker.io"@example.com', false],
+    ])(
+      'should check the domain after the last @ of quoted-local-part email %s',
+      async (authorEmail, blocked) => {
+        vi.mocked(validator.isEmail).mockReturnValue(true);
+        vi.mocked(configModule.getCommitConfig).mockReturnValue({
+          author: { email: { domain: { allow: '^example\\.com$' }, local: { block: '' } } },
+        });
+        mockAction.commitData = [{ ...SAMPLE_COMMIT, authorEmail }];
+
+        const result = await exec(mockReq, mockAction);
+
+        const step = vi.mocked(result.addStep).mock.calls[0][0];
+        expect(step.error).toBe(blocked);
+      },
+    );
+
+    it('should apply the local-part block list to everything before the last @', async () => {
+      vi.mocked(validator.isEmail).mockReturnValue(true);
+      vi.mocked(configModule.getCommitConfig).mockReturnValue({
+        author: { email: { domain: { allow: '' }, local: { block: '^"noreply@x"$' } } },
+      });
+      mockAction.commitData = [{ ...SAMPLE_COMMIT, authorEmail: '"noreply@x"@example.com' }];
+
+      const result = await exec(mockReq, mockAction);
+
+      const step = vi.mocked(result.addStep).mock.calls[0][0];
+      expect(step.error).toBe(true);
+    });
+
     it('should handle email without domain', async () => {
       vi.mocked(validator.isEmail).mockReturnValue(false);
       mockAction.commitData = [{ ...SAMPLE_COMMIT, authorEmail: 'user@' }];

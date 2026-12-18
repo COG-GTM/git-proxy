@@ -15,6 +15,7 @@
  */
 
 import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
+import { PENDING_PUSH_FILTER } from '../../../src/db/pushState';
 
 const mockFindOneDocument = vi.fn();
 const mockUpdateOne = vi.fn();
@@ -47,6 +48,7 @@ describe('MongoDB - Pushes', async () => {
       const pushId = 'test-push-123';
       const mockPush = {
         id: pushId,
+        blocked: true,
         authorised: false,
         canceled: false,
         rejected: false,
@@ -75,8 +77,12 @@ describe('MongoDB - Pushes', async () => {
 
       const [query, update, options] = mockUpdateOne.mock.calls[0];
 
-      expect(query).toEqual({ id: pushId });
-      expect(options).toEqual({ upsert: true });
+      expect(query).toEqual({
+        id: pushId,
+        '_activity.deleted': { $ne: true },
+        ...PENDING_PUSH_FILTER,
+      });
+      expect(options).toEqual({ upsert: false });
       expect(update.$set).toMatchObject({
         id: pushId,
         authorised: false,

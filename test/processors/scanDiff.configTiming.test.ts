@@ -81,6 +81,8 @@ describe('scanDiff - reads block config applied after import (config timing)', (
     expect(config.getCommitConfig().diff?.block?.literals).toContain(BLOCKED_LITERAL);
 
     const action = new Action('config-timing-test', 'push', 'POST', Date.now(), 'test/repo.git');
+
+    action.pushedCommits = [];
     action.setDiff(diffWithBlockedLiteral);
 
     const result = await scanDiff.exec({} as Request, action);

@@ -16,6 +16,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Action, RequestType, Step } from '../../../src/proxy/actions';
+import { PushNotPendingError } from '../../../src/db/pushState';
 
 const mockQuery = vi.fn();
 
@@ -42,7 +43,7 @@ describe('PostgreSQL - Pushes', async () => {
   } = await import('../../../src/db/postgres/pushes');
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
   describe('getPushes', () => {
@@ -185,7 +186,17 @@ describe('PostgreSQL - Pushes', async () => {
       mockQuery
         .mockResolvedValueOnce({
           rowCount: 1,
-          rows: [{ data: { id: 'p1', authorised: false, canceled: false, rejected: false } }],
+          rows: [
+            {
+              data: {
+                id: 'p1',
+                blocked: true,
+                authorised: false,
+                canceled: false,
+                rejected: false,
+              },
+            },
+          ],
         })
         .mockResolvedValueOnce({ rowCount: 1, rows: [] });
 
@@ -221,7 +232,17 @@ describe('PostgreSQL - Pushes', async () => {
       mockQuery
         .mockResolvedValueOnce({
           rowCount: 1,
-          rows: [{ data: { id: 'p1', authorised: false, canceled: true, rejected: true } }],
+          rows: [
+            {
+              data: {
+                id: 'p1',
+                blocked: true,
+                authorised: false,
+                canceled: false,
+                rejected: false,
+              },
+            },
+          ],
         })
         .mockResolvedValueOnce({ rowCount: 1, rows: [] });
 
@@ -244,12 +265,40 @@ describe('PostgreSQL - Pushes', async () => {
     });
   });
 
+  describe('pending-state enforcement', () => {
+    it.each([
+      ['authorised', { authorised: true }],
+      ['rejected', { rejected: true }],
+      ['canceled', { canceled: true }],
+      ['auto-rejected', { autoRejected: true }],
+    ])('refuses to decide a %s push under the row lock without writing', async (_s, fields) => {
+      mockQuery.mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{ data: { id: 'p1', blocked: true, ...fields } }],
+      });
+
+      await expect(authorise('p1')).rejects.toBeInstanceOf(PushNotPendingError);
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+      expect(String(mockQuery.mock.calls[0][0])).toContain('FOR UPDATE');
+    });
+  });
+
   describe('cancel', () => {
     it('marks the push canceled and clears authorised/rejected', async () => {
       mockQuery
         .mockResolvedValueOnce({
           rowCount: 1,
-          rows: [{ data: { id: 'p1', authorised: true, canceled: false, rejected: false } }],
+          rows: [
+            {
+              data: {
+                id: 'p1',
+                blocked: true,
+                authorised: false,
+                canceled: false,
+                rejected: false,
+              },
+            },
+          ],
         })
         .mockResolvedValueOnce({ rowCount: 1, rows: [] });
 

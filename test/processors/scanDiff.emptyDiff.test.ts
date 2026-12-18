@@ -25,6 +25,7 @@ describe('scanDiff - Empty Diff Handling', () => {
   describe('Empty diff scenarios', () => {
     it('should allow empty diff (legitimate empty push)', async () => {
       const action = new Action('empty-diff-test', 'push', 'POST', Date.now(), 'test/repo.git');
+      action.pushedCommits = [];
 
       // Simulate getDiff step with empty content
       const diffStep = generateDiffStep('');
@@ -39,6 +40,7 @@ describe('scanDiff - Empty Diff Handling', () => {
 
     it('should allow null diff', async () => {
       const action = new Action('null-diff-test', 'push', 'POST', Date.now(), 'test/repo.git');
+      action.pushedCommits = [];
 
       // Simulate getDiff step with null content
       const diffStep = generateDiffStep(null);
@@ -53,6 +55,7 @@ describe('scanDiff - Empty Diff Handling', () => {
 
     it('should allow undefined diff', async () => {
       const action = new Action('undefined-diff-test', 'push', 'POST', Date.now(), 'test/repo.git');
+      action.pushedCommits = [];
 
       // Simulate getDiff step with undefined content
       const diffStep = generateDiffStep(undefined);
@@ -69,6 +72,7 @@ describe('scanDiff - Empty Diff Handling', () => {
   describe('Normal diff processing', () => {
     it('should process valid diff content without blocking', async () => {
       const action = new Action('valid-diff-test', 'push', 'POST', Date.now(), 'test/repo.git');
+      action.pushedCommits = [];
       action.project = 'test-org';
 
       // Simulate normal diff content
@@ -95,6 +99,7 @@ index 1234567..abcdefg 100644
   describe('Error conditions', () => {
     it('should handle non-string diff content', async () => {
       const action = new Action('non-string-test', 'push', 'POST', Date.now(), 'test/repo.git');
+      action.pushedCommits = [];
       const diffStep = generateDiffStep(12345 as unknown as string);
       action.steps = [diffStep as Step];
 

@@ -68,6 +68,7 @@ const initMockPushProcessors = () => {
     checkHiddenCommits: nonCollectibleFn(),
     pullRemote: nonCollectibleFn(),
     writePack: nonCollectibleFn(),
+    getPushedCommits: nonCollectibleFn(),
     preReceive: collectibleFn(),
     getDiff: nonCollectibleFn(),
     gitleaks: collectibleFn(),
@@ -444,6 +445,32 @@ describe('proxy chain', function () {
     expect(result.allowPush).toBe(true);
     expect(result.continue).toBeTypeOf('function');
     expect(dbSpy).toHaveBeenCalledOnce();
+  });
+
+  it('should not approve again when a re-push reuses an approved record', async () => {
+    const action = {
+      id: '123',
+      type: 'push',
+      continue: () => true,
+      allowPush: false,
+      repoName: 'test-repo',
+      commitTo: 'newCommitHash',
+    };
+    mockPreProcessors.parseAction.mockResolvedValue(action);
+    mockPreProcessors.parsePush.mockResolvedValue(action);
+    mockPushProcessors.preReceive.mockResolvedValue({
+      ...action,
+      steps: [],
+      allowPush: true,
+      autoApproved: true,
+      authorised: true,
+    });
+    const dbSpy = vi.spyOn(db, 'authorise');
+
+    const result = await chain.executeChain({});
+
+    expect(result.allowPush).toBe(true);
+    expect(dbSpy).not.toHaveBeenCalled();
   });
 
   it('executeChain should handle exceptions in attemptAutoApproval', async () => {
@@ -847,10 +874,22 @@ describe('proxy chain', function () {
     expect(hiddenIdx).toBeGreaterThan(writePackIdx);
     expect(waitingAuthIdx).toBeGreaterThan(hiddenIdx);
     expect(tagChain).toContain(mockPushProcessors.checkHiddenCommits);
-    expect(tagChain).not.toContain(mockPushProcessors.getDiff);
-    expect(tagChain).not.toContain(mockPushProcessors.gitleaks);
-    expect(tagChain).not.toContain(mockPushProcessors.scanDiff);
-    expect(tagChain).not.toContain(mockPushProcessors.checkAuthorEmails);
+    // the commits a tag introduces are reviewed and scanned like a branch push
+    const pushedIdx = tagChain.indexOf(mockPushProcessors.getPushedCommits);
+    expect(pushedIdx).toBeGreaterThan(writePackIdx);
+    expect(hiddenIdx).toBeGreaterThan(pushedIdx);
+    for (const proc of [
+      mockPushProcessors.checkMessages,
+      mockPushProcessors.checkAuthorEmails,
+      mockPushProcessors.getDiff,
+      mockPushProcessors.gitleaks,
+      mockPushProcessors.scanDiff,
+    ]) {
+      expect(tagChain.indexOf(proc)).toBeGreaterThan(pushedIdx);
+      expect(tagChain.indexOf(proc)).toBeLessThan(
+        tagChain.indexOf(mockPushProcessors.blockForAuth),
+      );
+    }
   });
 
   it('executeChain runs checkHiddenCommits for tag pushes', async () => {
@@ -878,12 +917,14 @@ describe('proxy chain', function () {
     expect(mockPushProcessors.preReceive).toHaveBeenCalled();
     expect(mockPushProcessors.blockForAuth).toHaveBeenCalled();
 
+    expect(mockPushProcessors.getPushedCommits).toHaveBeenCalled();
+    expect(mockPushProcessors.checkAuthorEmails).toHaveBeenCalled();
+    expect(mockPushProcessors.getDiff).toHaveBeenCalled();
+    expect(mockPushProcessors.gitleaks).toHaveBeenCalled();
+    expect(mockPushProcessors.scanDiff).toHaveBeenCalled();
+
     // branch-only processors must not run on the tag path
     expect(mockPushProcessors.checkEmptyBranch).not.toHaveBeenCalled();
-    expect(mockPushProcessors.checkAuthorEmails).not.toHaveBeenCalled();
-    expect(mockPushProcessors.getDiff).not.toHaveBeenCalled();
-    expect(mockPushProcessors.gitleaks).not.toHaveBeenCalled();
-    expect(mockPushProcessors.scanDiff).not.toHaveBeenCalled();
 
     expect(mockPostProcessors.audit).toHaveBeenCalled();
     expect(mockPostProcessors.clearBareClone).toHaveBeenCalled();

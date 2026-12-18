@@ -32,7 +32,7 @@ import { NtlmProxyAgent } from '../upstream/ntlm-proxy-agent';
 import http, { OutgoingHttpHeaders, RequestOptions } from 'http';
 import https from 'https';
 import { buildRejectionReportStatus, encodeSidebandChunk, SidebandBand } from '../sideband';
-import { Action } from '../actions';
+import { Action, RequestType } from '../actions';
 import { FLUSH_PACKET } from '../constants';
 
 enum ActionType {
@@ -61,6 +61,9 @@ const logAction = (
 
   console.log(msg);
 };
+
+// A receive-pack request is only ever forwarded after the push chain approved it.
+const NOT_A_PUSH_MESSAGE = 'Invalid request received: receive-pack was not processed as a push';
 
 const proxyFilter: ProxyOptions['filter'] = async (req, res) => {
   try {
@@ -92,6 +95,13 @@ const proxyFilter: ProxyOptions['filter'] = async (req, res) => {
 
       logAction(req.url, req.headers.host, req.headers['user-agent'], type, message);
       sendErrorResponse(req, res, message, statusReport);
+      return false;
+    }
+
+    if (isReceivePackPost(req) && action.type !== RequestType.PUSH) {
+      const message = NOT_A_PUSH_MESSAGE;
+      logAction(req.url, req.headers.host, req.headers['user-agent'], ActionType.ERROR, message);
+      sendErrorResponse(req, res, message);
       return false;
     }
 
@@ -631,6 +641,17 @@ const createReceivePackHandler = (originsToProxy: string[]): RequestHandler => {
           endStreamedResponseWithMessage(res, message, statusReport);
         } else {
           sendErrorResponse(req, res, message, statusReport);
+        }
+        return;
+      }
+
+      if (action.type !== RequestType.PUSH) {
+        const message = NOT_A_PUSH_MESSAGE;
+        logAction(req.url, req.headers.host, req.headers['user-agent'], ActionType.ERROR, message);
+        if (res.headersSent) {
+          endStreamedResponseWithMessage(res, message);
+        } else {
+          sendErrorResponse(req, res, message);
         }
         return;
       }

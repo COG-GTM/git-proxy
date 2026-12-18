@@ -21,7 +21,7 @@ import fs from 'fs/promises';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fc from 'fast-check';
 
-import { Action } from '../../src/proxy/actions';
+import { Action, PushType } from '../../src/proxy/actions';
 import { exec } from '../../src/proxy/processors/push-action/getDiff';
 import { EMPTY_COMMIT_HASH, SAMPLE_COMMIT } from '../../src/proxy/constants';
 
@@ -69,6 +69,8 @@ describe('getDiff', () => {
     action.commitFrom = 'HEAD~1';
     action.commitTo = 'HEAD';
     action.commitData = [{ ...SAMPLE_COMMIT, parent: EMPTY_COMMIT_HASH }];
+    action.pushedCommits = ['HEAD'];
+    action.diffBase = 'HEAD~1';
 
     const result = await exec({} as Request, action);
 
@@ -93,6 +95,8 @@ describe('getDiff', () => {
     action.commitFrom = 'HEAD~1';
     action.commitTo = 'HEAD';
     action.commitData = [{ ...SAMPLE_COMMIT, parent: EMPTY_COMMIT_HASH }];
+    action.pushedCommits = ['HEAD'];
+    action.diffBase = 'HEAD~1';
 
     const result = await exec({} as Request, action);
 
@@ -107,6 +111,8 @@ describe('getDiff', () => {
     action.commitFrom = 'HEAD~1';
     action.commitTo = 'HEAD';
     action.commitData = [];
+    action.pushedCommits = [];
+    action.diffBase = 'HEAD~1';
 
     const result = await exec({} as Request, action);
     expect(result.steps[0].error).toBe(true);
@@ -126,7 +132,7 @@ describe('getDiff', () => {
     const result = await exec({} as Request, action);
     expect(result.steps[0].error).toBe(true);
     expect(result.steps[0].errorMessage).toContain(
-      'Your push has been blocked because no commit data was found',
+      'Your push has been blocked because the pushed commits could not be read',
     );
   });
 
@@ -146,6 +152,9 @@ describe('getDiff', () => {
     action.commitFrom = EMPTY_COMMIT_HASH;
     action.commitTo = headCommit;
     action.commitData = [{ ...SAMPLE_COMMIT, parent: parentCommit }];
+    // the base of a new branch is derived from the repository, never from commitData
+    action.pushedCommits = [headCommit];
+    action.diffBase = parentCommit;
 
     const result = await exec({} as Request, action);
 
@@ -153,6 +162,21 @@ describe('getDiff', () => {
     expect(result.diff).not.toBeUndefined();
     expect(result.diff!.length).toBeGreaterThan(0);
   });
+  it('diffs a tag that introduces no commits as empty without running git', async () => {
+    const action = new Action('1234567890', 'push', 'POST', 1234567890, 'test/repo.git');
+    action.proxyGitPath = '/nonexistent';
+    action.repoName = 'nowhere';
+    action.actionType = PushType.TAG;
+    action.commitTo = 'a'.repeat(40);
+    action.pushedCommits = [];
+    action.diffBase = 'b'.repeat(40);
+
+    const result = await exec({} as Request, action);
+
+    expect(result.steps[0].error).toBe(false);
+    expect(result.diff).toBe('');
+  });
+
   describe('fuzzing', () => {
     it('should handle random action inputs without crashing', async function () {
       // Not comprehensive but helps prevent crashing on bad input
@@ -173,6 +197,8 @@ describe('getDiff', () => {
               ...SAMPLE_COMMIT,
               parent: commit.parent,
             }));
+            action.pushedCommits = commitData.length ? [to] : [];
+            action.diffBase = from;
 
             const result = await exec({} as Request, action);
 
@@ -197,6 +223,8 @@ describe('getDiff', () => {
             action.commitFrom = from;
             action.commitTo = to;
             action.commitData = [{ ...SAMPLE_COMMIT, parent: EMPTY_COMMIT_HASH }];
+            action.pushedCommits = [to];
+            action.diffBase = from;
 
             const result = await exec({} as Request, action);
 

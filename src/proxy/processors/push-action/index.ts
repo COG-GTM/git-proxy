@@ -19,6 +19,7 @@ import { exec as checkRepoInAuthorisedList } from './checkRepoInAuthorisedList';
 
 import { exec as pullRemote } from './pullRemote';
 import { exec as writePack } from './writePack';
+import { exec as getPushedCommits } from './getPushedCommits';
 import { exec as getDiff } from './getDiff';
 import { exec as checkHiddenCommits } from './checkHiddenCommits';
 import { exec as gitleaks } from './gitleaks';
@@ -37,6 +38,7 @@ export {
   checkRepoInAuthorisedList,
   pullRemote,
   writePack,
+  getPushedCommits,
   getDiff,
   checkHiddenCommits,
   gitleaks,

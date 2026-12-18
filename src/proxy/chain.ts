@@ -35,14 +35,17 @@ import { createProgressWriter } from './sideband';
 
 const branchPushChainElements: ChainElement[] = [
   proc.push.resolveUserFromToken,
-  proc.push.checkEmptyBranch,
   proc.push.checkRepoInAuthorisedList,
   PushPhase.AFTER_PERMISSIONS,
-  proc.push.checkMessages,
-  proc.push.checkAuthorEmails,
   proc.push.checkUserPushPermission,
   proc.push.pullRemote, // cleanup is handled after chain execution if successful
   proc.push.writePack,
+  // every commit check below uses the commits derived from the repository here
+  proc.push.getPushedCommits,
+  // needs the commits read from the repository: a pack may store them all as deltas
+  proc.push.checkEmptyBranch,
+  proc.push.checkMessages,
+  proc.push.checkAuthorEmails,
   PushPhase.AFTER_CHECKOUT,
   proc.push.checkHiddenCommits,
   proc.push.checkIfWaitingAuth,
@@ -60,13 +63,19 @@ const tagPushChainElements: ChainElement[] = [
   proc.push.checkRepoInAuthorisedList,
   PushPhase.AFTER_PERMISSIONS,
   proc.push.checkUserPushPermission,
-  proc.push.checkMessages,
   proc.push.pullRemote,
   proc.push.writePack,
+  proc.push.getPushedCommits,
+  proc.push.checkMessages,
+  proc.push.checkAuthorEmails,
   PushPhase.AFTER_CHECKOUT,
   proc.push.checkHiddenCommits,
   proc.push.checkIfWaitingAuth,
   proc.push.preReceive,
+  // a tag can carry commits that are not on any remote branch: scan them like a branch push
+  proc.push.getDiff,
+  proc.push.gitleaks,
+  proc.push.scanDiff,
   PushPhase.BEFORE_APPROVAL,
   proc.push.blockForAuth,
 ];
@@ -112,6 +121,7 @@ const stepProgressLabels: Record<string, string> = {
   'checkUserPushPermission.exec': 'Checking push permissions',
   'pullRemote.exec': 'Fetching remote repository',
   'writePack.exec': 'Writing pack data',
+  'getPushedCommits.exec': 'Reading pushed commits',
   'checkHiddenCommits.exec': 'Checking for hidden commits',
   'checkIfWaitingAuth.exec': 'Checking approval status',
   'executeExternalPreReceiveHook.exec': 'Running pre-receive hook',
@@ -224,7 +234,8 @@ export const executeChain = async (req: Request, res: Response): Promise<Action>
     action = await proc.post.audit(req, action);
 
     // a push that failed a later check must not be auto-approved
-    if (action.autoApproved && !action.error) {
+    // an approved re-push reuses the record checkIfWaitingAuth found: it is already approved
+    if (action.autoApproved && !action.error && !action.authorised) {
       await attemptAutoApproval(action);
     } else if (action.autoRejected) {
       await attemptAutoRejection(action);

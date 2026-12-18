@@ -23,6 +23,7 @@ import { resolvePushPage } from '../pushPage';
 import { PUSH_FILTER_FIELDS, pickPushFilter } from '../queryFilter';
 export { getRepoPushRollupsByCanonicalUrl, rebuildRepoPushRollups } from './repoActivity';
 import { query, withTransaction } from './helper';
+import { isPushPending, PendingOptions, PushNotPendingError } from '../pushState';
 
 const defaultPushQuery: Partial<PushQuery> = {
   error: false,
@@ -174,13 +175,17 @@ export const writeAudit = async (action: Action): Promise<void> => {
 };
 
 /**
- * Load a push, apply `mutate`, and persist the result atomically. The row is
+ * Load a pending push, apply `mutate`, and persist the result atomically. The row is
  * read with `FOR UPDATE` inside a transaction, so two concurrent decisions on
  * the same push (or a step-result write from the proxy racing a reviewer's
  * decision) serialise instead of the later write silently discarding the
  * earlier one.
  */
-const mutatePush = async (id: string, mutate: (action: Action) => void): Promise<void> =>
+const mutatePush = async (
+  id: string,
+  mutate: (action: Action) => void,
+  options?: PendingOptions,
+): Promise<void> =>
   withTransaction(async (client) => {
     const result = await client.query<{ data: unknown }>(
       `SELECT data FROM pushes WHERE id = $1 FOR UPDATE`,
@@ -190,6 +195,11 @@ const mutatePush = async (id: string, mutate: (action: Action) => void): Promise
       throw new Error(`push ${id} not found`);
     }
     const action = rowToAction(result.rows[0]);
+    // The row is locked, so this check and the update below are atomic with
+    // respect to any other decision on the same push.
+    if (!isPushPending(action, options)) {
+      throw new PushNotPendingError(id);
+    }
     mutate(action);
     const { text, values } = buildAuditUpsert(action);
     await client.query(text, values);
@@ -209,14 +219,18 @@ export const authorise = async (
 };
 
 export const reject = async (id: string, rejection: Rejection): Promise<{ message: string }> => {
-  await mutatePush(id, (action) => {
-    action.authorised = false;
-    action.canceled = false;
-    action.rejected = true;
-    // Preserve the existing rejection-payload shape used by the fs/mongo
-    // backends — the issue calls this out explicitly as a must-fix.
-    action.rejection = rejection;
-  });
+  await mutatePush(
+    id,
+    (action) => {
+      action.authorised = false;
+      action.canceled = false;
+      action.rejected = true;
+      // Preserve the existing rejection-payload shape used by the fs/mongo
+      // backends — the issue calls this out explicitly as a must-fix.
+      action.rejection = rejection;
+    },
+    { automatedRejection: rejection?.automated === true },
+  );
   return { message: `reject ${id}` };
 };
 

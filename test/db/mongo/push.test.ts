@@ -17,6 +17,7 @@
 import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { Action } from '../../../src/proxy/actions';
 import { pushListProjection } from '../../../src/db/pushProjection';
+import { PENDING_PUSH_FILTER, PushNotPendingError } from '../../../src/db/pushState';
 
 const mockFindOne = vi.fn();
 const mockDeleteOne = vi.fn();
@@ -62,6 +63,12 @@ describe('MongoDB Push Handler', async () => {
     reject,
     cancel,
   } = await import('../../../src/db/mongo/pushes');
+
+  const PENDING_FILTER = {
+    id: 'test-push-123',
+    '_activity.deleted': { $ne: true },
+    ...PENDING_PUSH_FILTER,
+  };
 
   const TEST_PUSH = {
     id: 'test-push-123',
@@ -306,7 +313,7 @@ describe('MongoDB Push Handler', async () => {
       });
       expect(mockConnect).toHaveBeenCalledWith('pushes');
       expect(mockUpdateOne).toHaveBeenCalledWith(
-        { id: TEST_PUSH.id },
+        PENDING_FILTER,
         {
           $set: expect.objectContaining({
             authorised: true,
@@ -317,7 +324,7 @@ describe('MongoDB Push Handler', async () => {
           $addToSet: { '_activity.keys': 'example.com/' },
           $unset: { _lastStepIndex: '' },
         },
-        { upsert: true },
+        { upsert: false },
       );
       expect(result).toEqual({ message: `authorised ${TEST_PUSH.id}` });
     });
@@ -346,7 +353,7 @@ describe('MongoDB Push Handler', async () => {
       });
       expect(mockConnect).toHaveBeenCalledWith('pushes');
       expect(mockUpdateOne).toHaveBeenCalledWith(
-        { id: TEST_PUSH.id },
+        PENDING_FILTER,
         {
           $set: expect.objectContaining({
             authorised: false,
@@ -357,7 +364,7 @@ describe('MongoDB Push Handler', async () => {
           $addToSet: { '_activity.keys': 'example.com/' },
           $unset: { _lastStepIndex: '' },
         },
-        { upsert: true },
+        { upsert: false },
       );
       expect(result).toEqual({ message: `reject ${TEST_PUSH.id}` });
     });
@@ -369,6 +376,24 @@ describe('MongoDB Push Handler', async () => {
         'push non-existent-id not found',
       );
       expect(mockUpdateOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('pending-state enforcement', () => {
+    it('refuses a decision on a push that is no longer pending without writing', async () => {
+      mockFindOneDocument.mockResolvedValue({ ...TEST_PUSH, rejected: true });
+
+      await expect(authorise(TEST_PUSH.id)).rejects.toBeInstanceOf(PushNotPendingError);
+      expect(mockUpdateOne).not.toHaveBeenCalled();
+    });
+
+    it('refuses a decision that loses the race to a concurrent decision', async () => {
+      mockFindOneDocument.mockResolvedValue({ ...TEST_PUSH });
+      // another reviewer decided between the read and the conditional update
+      mockUpdateOne.mockResolvedValue({ matchedCount: 0, modifiedCount: 0 });
+
+      await expect(cancel(TEST_PUSH.id)).rejects.toBeInstanceOf(PushNotPendingError);
+      expect(mockUpdateOne.mock.calls[0][0]).toEqual(PENDING_FILTER);
     });
   });
 
@@ -385,7 +410,7 @@ describe('MongoDB Push Handler', async () => {
       });
       expect(mockConnect).toHaveBeenCalledWith('pushes');
       expect(mockUpdateOne).toHaveBeenCalledWith(
-        { id: TEST_PUSH.id },
+        PENDING_FILTER,
         {
           $set: expect.objectContaining({
             authorised: false,
@@ -395,7 +420,7 @@ describe('MongoDB Push Handler', async () => {
           $addToSet: { '_activity.keys': 'example.com/' },
           $unset: { _lastStepIndex: '' },
         },
-        { upsert: true },
+        { upsert: false },
       );
       expect(result).toEqual({ message: `canceled ${TEST_PUSH.id}` });
     });

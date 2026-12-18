@@ -201,12 +201,7 @@ describe.runIf(shouldRunPostgresTests)('PostgreSQL Pushes Integration Tests', ()
 
   describe('authorise', () => {
     it('authorises a push and resets cancel/reject flags', async () => {
-      const action = createTestAction({
-        id: 'authorise-test',
-        authorised: false,
-        canceled: true,
-        rejected: true,
-      });
+      const action = createTestAction({ id: 'authorise-test' });
       await writeAudit(action);
 
       const result = await authorise('authorise-test', { note: 'approved' } as never);
@@ -228,12 +223,7 @@ describe.runIf(shouldRunPostgresTests)('PostgreSQL Pushes Integration Tests', ()
 
   describe('reject', () => {
     it('rejects a push and persists the rejection payload', async () => {
-      const action = createTestAction({
-        id: 'reject-test',
-        authorised: true,
-        canceled: true,
-        rejected: false,
-      });
+      const action = createTestAction({ id: 'reject-test' });
       await writeAudit(action);
 
       const rejection = {
@@ -264,12 +254,7 @@ describe.runIf(shouldRunPostgresTests)('PostgreSQL Pushes Integration Tests', ()
 
   describe('cancel', () => {
     it('cancels a push and resets authorise/reject flags', async () => {
-      const action = createTestAction({
-        id: 'cancel-test',
-        authorised: true,
-        canceled: false,
-        rejected: true,
-      });
+      const action = createTestAction({ id: 'cancel-test' });
       await writeAudit(action);
 
       const result = await cancel('cancel-test');
@@ -289,10 +274,9 @@ describe.runIf(shouldRunPostgresTests)('PostgreSQL Pushes Integration Tests', ()
   describe('concurrent decisions', () => {
     it('serialises concurrent authorise/reject so the final state is one coherent decision', async () => {
       // Each decision reads the row FOR UPDATE inside a transaction, so the
-      // two calls run one after the other; whichever commits last defines the
-      // final state, but the flags can never blend into an inconsistent mix
-      // (e.g. authorised AND rejected both true) and neither write is lost
-      // mid-read-modify-write.
+      // two calls run one after the other; the second finds the push already
+      // decided and is refused, so the flags never blend into an inconsistent
+      // mix (e.g. authorised AND rejected both true).
       const action = createTestAction({ id: 'decision-race-test' });
       await writeAudit(action);
 
@@ -301,10 +285,11 @@ describe.runIf(shouldRunPostgresTests)('PostgreSQL Pushes Integration Tests', ()
         timestamp: new Date(),
         reviewer: { username: 'reviewer', reviewerEmail: 'reviewer@example.com' },
       };
-      await Promise.all([
+      const results = await Promise.allSettled([
         authorise('decision-race-test'),
         reject('decision-race-test', rejection as never),
       ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
 
       const final = await getPush('decision-race-test');
       const flags = [final?.authorised, final?.rejected].filter(Boolean);

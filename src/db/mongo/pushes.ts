@@ -31,6 +31,12 @@ import { pushListSort, resolvePushPage } from '../pushPage';
 import { pickPushFilter, toEqFilter } from '../queryFilter';
 import { CompletedAttestation, Rejection } from '../../proxy/processors/types';
 import { buildUserProfilePushFilter } from '../userProfilePushQuery';
+import {
+  isPushPending,
+  pendingPushFilter,
+  PendingOptions,
+  PushNotPendingError,
+} from '../pushState';
 
 const collectionName = 'pushes';
 
@@ -80,11 +86,8 @@ export const deletePush = async function (id: string): Promise<void> {
   await deletePushWithActivity(id);
 };
 
-export const writeAudit = async (action: Action): Promise<void> => {
-  await initializeRepoActivity();
+const buildAuditUpdate = (action: Action) => {
   const data = JSON.parse(JSON.stringify(compactPush(action)));
-  const options = { upsert: true };
-  const { pushes: collection } = await activityCollections();
   delete data._id;
   delete data._activity;
   if (typeof data.id !== 'string') {
@@ -93,9 +96,9 @@ export const writeAudit = async (action: Action): Promise<void> => {
   const unset: Record<string, ''> =
     data._lastStepIndex === undefined ? { _lastStepIndex: '' } : { lastStep: '' };
   const activity = activityState(action);
-  await collection.updateOne(
-    { id: data.id },
-    {
+  return {
+    id: data.id as string,
+    update: {
       $set: {
         ...data,
         '_activity.key': activity.key,
@@ -108,48 +111,80 @@ export const writeAudit = async (action: Action): Promise<void> => {
       $addToSet: { '_activity.keys': activity.key },
       $unset: unset,
     },
-    options,
+  };
+};
+
+export const writeAudit = async (action: Action): Promise<void> => {
+  await initializeRepoActivity();
+  const { id, update } = buildAuditUpdate(action);
+  const { pushes: collection } = await activityCollections();
+  await collection.updateOne({ id }, update, { upsert: true });
+};
+
+/**
+ * Apply a review decision only if the stored push is still pending. The
+ * pending predicate is part of the update filter, so MongoDB evaluates it and
+ * applies the change in a single atomic document update: of two concurrent
+ * decisions on the same push, only the first can match.
+ */
+const decidePendingPush = async (
+  id: string,
+  mutate: (action: Action) => void,
+  options?: PendingOptions,
+): Promise<void> => {
+  const action = await getPush(id);
+  if (!action) {
+    throw new Error(`push ${id} not found`);
+  }
+  if (!isPushPending(action, options)) {
+    throw new PushNotPendingError(id);
+  }
+  mutate(action);
+  await initializeRepoActivity();
+  const { update } = buildAuditUpdate(action);
+  const { pushes: collection } = await activityCollections();
+  const result = await collection.updateOne(
+    { id, '_activity.deleted': { $ne: true }, ...pendingPushFilter(options) },
+    update,
+    { upsert: false },
   );
+  if (result.matchedCount === 0) {
+    throw new PushNotPendingError(id);
+  }
 };
 
 export const authorise = async (
   id: string,
   attestation?: CompletedAttestation,
 ): Promise<{ message: string }> => {
-  const action = await getPush(id);
-  if (!action) {
-    throw new Error(`push ${id} not found`);
-  }
-
-  action.authorised = true;
-  action.canceled = false;
-  action.rejected = false;
-  action.attestation = attestation;
-  await writeAudit(action);
+  await decidePendingPush(id, (action) => {
+    action.authorised = true;
+    action.canceled = false;
+    action.rejected = false;
+    action.attestation = attestation;
+  });
   return { message: `authorised ${id}` };
 };
 
 export const reject = async (id: string, rejection: Rejection): Promise<{ message: string }> => {
-  const action = await getPush(id);
-  if (!action) {
-    throw new Error(`push ${id} not found`);
-  }
-  action.authorised = false;
-  action.canceled = false;
-  action.rejected = true;
-  action.rejection = rejection;
-  await writeAudit(action);
+  await decidePendingPush(
+    id,
+    (action) => {
+      action.authorised = false;
+      action.canceled = false;
+      action.rejected = true;
+      action.rejection = rejection;
+    },
+    { automatedRejection: rejection?.automated === true },
+  );
   return { message: `reject ${id}` };
 };
 
 export const cancel = async (id: string): Promise<{ message: string }> => {
-  const action = await getPush(id);
-  if (!action) {
-    throw new Error(`push ${id} not found`);
-  }
-  action.authorised = false;
-  action.canceled = true;
-  action.rejected = false;
-  await writeAudit(action);
+  await decidePendingPush(id, (action) => {
+    action.authorised = false;
+    action.canceled = true;
+    action.rejected = false;
+  });
   return { message: `canceled ${id}` };
 };

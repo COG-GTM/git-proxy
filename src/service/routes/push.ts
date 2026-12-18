@@ -16,6 +16,7 @@
 
 import express, { Request, Response } from 'express';
 import * as db from '../../db';
+import { isAdminUser } from './utils';
 import { PushQuery } from '../../db/types';
 import { parseFilterQuery, PUSH_FILTER_FIELDS } from '../../db/queryFilter';
 import { Action } from '../../proxy/actions';
@@ -53,6 +54,28 @@ router.get('/:id', async (req: Request<{ id: string }>, res: Response) => {
   }
 });
 
+router.get('/:id/permissions', async (req: Request<{ id: string }>, res: Response) => {
+  if (!req.user) {
+    res.status(401).send({ message: 'Not logged in' });
+    return;
+  }
+  const id = req.params.id;
+  const { username } = req.user as { username: string };
+  const push = await db.getPush(id);
+  if (!push) {
+    res.status(404).send({ message: `Push request not found` });
+    return;
+  }
+  const canCancel = await db.canUserCancelPush(id, username, isAdminUser(req.user));
+  // approve and reject both refuse a push with no recorded pusher
+  const canApproveReject =
+    Boolean(push.user) &&
+    db.isPushPending(push) &&
+    !(await isOwnPush(push, username)) &&
+    (await db.canUserApproveRejectPush(id, username));
+  res.send({ canCancel, canApproveReject });
+});
+
 router.post('/:id/reject', async (req: Request<{ id: string }>, res: Response) => {
   if (!req.user) {
     res.status(401).send({
@@ -75,6 +98,7 @@ router.post('/:id/reject', async (req: Request<{ id: string }>, res: Response) =
   // Get the push request
   const push = await getValidPushOrRespond(id, res, 'rejected');
   if (!push) return;
+  if (!isPendingOrRespond(push, res)) return;
 
   if (await isOwnPush(push, username)) {
     res.status(403).send({
@@ -105,7 +129,8 @@ router.post('/:id/reject', async (req: Request<{ id: string }>, res: Response) =
       },
     };
 
-    const result = await db.reject(id, rejection);
+    const result = await applyPendingDecision(res, () => db.reject(id, rejection));
+    if (!result) return;
     console.log(
       `User ${username} rejected push request for ${id}${reason ? ` with reason: ${reason}` : ''}`,
     );
@@ -144,6 +169,7 @@ router.post(
 
     const push = await getValidPushOrRespond(id, res, 'approved');
     if (!push) return;
+    if (!isPendingOrRespond(push, res)) return;
 
     // A record written before pusher identity was verified carries whatever the
     // pushed objects said. The four-eyes check cannot be applied to it, so it
@@ -168,8 +194,6 @@ router.post(
     // repo
     const isAllowed = await db.canUserApproveRejectPush(id, username);
     if (isAllowed) {
-      console.log(`User ${username} approved push request for ${id}`);
-
       const reviewerList = await db.getUsers({ username });
       const reviewerEmail = reviewerList[0].email;
 
@@ -188,7 +212,9 @@ router.post(
           email: reviewerEmail,
         },
       };
-      const result = await db.authorise(id, attestation);
+      const result = await applyPendingDecision(res, () => db.authorise(id, attestation));
+      if (!result) return;
+      console.log(`User ${username} approved push request for ${id}`);
       res.send(result);
     } else {
       res.status(403).send({
@@ -209,18 +235,31 @@ router.post('/:id/cancel', async (req: Request<{ id: string }>, res: Response) =
   const id = req.params.id;
   const { username } = req.user as { username: string };
 
-  if ((await db.getPush(id))?.attemptOf) {
+  const push = await db.getPush(id);
+  if (!push) {
+    res.status(404).send({ message: `Push request not found` });
+    return;
+  }
+  if (push.attemptOf) {
     res.status(409).send({ message: attemptDecisionMessage('canceled') });
     return;
   }
+  if (!isPendingOrRespond(push, res)) return;
 
-  const isAllowed = await db.canUserCancelPush(id, username);
+  const isAllowed = await db.canUserCancelPush(id, username, isAdminUser(req.user));
 
   if (isAllowed) {
-    const result = await db.cancel(id);
+    const result = await applyPendingDecision(res, () => db.cancel(id));
+    if (!result) return;
     console.log(`User ${username} canceled push request for ${id}`);
     res.send(result);
   } else {
+    // a decision recorded since the check above is a conflict, not a permission failure
+    const latest = await db.getPush(id);
+    if (!latest || !isPendingOrRespond(latest, res)) {
+      if (!latest) res.status(404).send({ message: `Push request not found` });
+      return;
+    }
     console.log(`User ${username} not authorised to cancel push request for ${id}`);
     res.status(403).send({
       message: `User ${username} not authorised to cancel push requests on this project`,
@@ -255,6 +294,40 @@ async function getValidPushOrRespond(id: string, res: Response, decision: 'appro
   }
 
   return push;
+}
+
+/**
+ * Review decisions only apply to a push that is still awaiting review.
+ * @param {Action} push the push being reviewed
+ * @param {Response} res the response, sent a 409 when the push is not pending
+ * @return {boolean} true when the push is pending
+ */
+function isPendingOrRespond(push: Action, res: Response): boolean {
+  if (db.isPushPending(push)) return true;
+  res.status(409).send({ message: 'Push request is not pending review' });
+  return false;
+}
+
+/**
+ * Run a review decision, which the database applies only to a pending push. A
+ * push decided concurrently by someone else is reported as a 409.
+ * @param {Response} res the response, sent a 409 when the push is no longer pending
+ * @param {Function} decide the database decision to apply
+ * @return {Promise<object | null>} the decision result, or null when a response was sent
+ */
+async function applyPendingDecision(
+  res: Response,
+  decide: () => Promise<{ message: string }>,
+): Promise<{ message: string } | null> {
+  try {
+    return await decide();
+  } catch (error: unknown) {
+    if (error instanceof db.PushNotPendingError) {
+      res.status(409).send({ message: 'Push request is not pending review' });
+      return null;
+    }
+    throw error;
+  }
 }
 
 /**

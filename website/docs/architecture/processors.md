@@ -135,11 +135,19 @@ Note that `writePack` sets Git's `receive.unpackLimit` to `0`, which forces Git 
 
 Source: [/src/proxy/processors/push-action/writePack.ts](https://github.com/finos/git-proxy/blob/main/src/proxy/processors/push-action/writePack.ts)
 
+## `getPushedCommits`
+
+Derives the commits a push introduces from the repository once [`writePack`](#writepack) has stored the pack, rather than from the raw pack the client sent. It runs `git rev-list <new> --not --remotes --tags` (excluding the pushed tag itself on a tag push), which includes delta-compressed commits and commits on merged side branches, and reads each commit with `git cat-file`.
+
+The result (`action.pushedCommits`, `action.commitData`, `action.tagData` and the diff base) drives [`checkHiddenCommits`](#checkhiddencommits), [`checkCommitMessages`](#checkcommitmessages), [`checkAuthorEmails`](#checkauthoremails), [`getDiff`](#getdiff), [`gitleaks`](#gitleaks) and [`scanDiff`](#scandiff) on both the branch and tag chains. For a new branch or a tag the diff base is the first commit on the pushed tip's first-parent line that already exists upstream (the empty tree when the push starts from a root commit), never a commit taken from the pack. If any Git command fails, is killed by a signal or returns truncated output, the push is blocked.
+
+Source: [/src/proxy/processors/push-action/getPushedCommits.ts](https://github.com/finos/git-proxy/blob/main/src/proxy/processors/push-action/getPushedCommits.ts)
+
 ## `checkHiddenCommits`
 
-Detects "hidden" commits in a push, which is possible if the pack file in the push was tampered in some way.
+Detects "hidden" objects in a push, which is possible if the pack file in the push was tampered in some way.
 
-It calls `git verify-pack` on each of the new `.idx` files found in [`writePack`](#writepack). If any unreferenced commits are present, the push is blocked.
+It calls `git verify-pack` on each of the new `.idx` files found in [`writePack`](#writepack) and compares every object id in the pack (commits, trees, blobs and tags) with the objects reachable from the pushed commits (`git rev-list --objects`). Objects of the base commits that Git appends to complete a thin pack are accepted. If any unreferenced object is present, or a Git command fails, exits non-zero or is killed by a signal, the push is blocked.
 
 Source: [/src/proxy/processors/push-action/checkHiddenCommits.ts](https://github.com/finos/git-proxy/blob/main/src/proxy/processors/push-action/checkHiddenCommits.ts)
 
@@ -171,7 +179,7 @@ Source: [/src/proxy/processors/push-action/preReceive.ts](https://github.com/fin
 
 ## `getDiff`
 
-Executes `git diff` to obtain the diff for the given revision range. If there are no commits (possibly due to a malformed push), the push is blocked.
+Executes `git diff` to obtain the net diff between the diff base derived by [`getPushedCommits`](#getpushedcommits) and the pushed commit. If there are no commits (possibly due to a malformed push), a branch push is blocked; a tag that introduces no new commits has an empty diff.
 
 The full diff is stored once in `action.diff` for review and later used in [`scanDiff`](#scandiff). The processors log the diff's byte count and scan findings without logging another copy of the full diff. Historical records with the diff in the step's `content` remain readable.
 
@@ -179,7 +187,7 @@ Source: [/src/proxy/processors/push-action/getDiff.ts](https://github.com/finos/
 
 ## `gitleaks`
 
-Runs [Gitleaks](https://github.com/gitleaks/gitleaks) to detect sensitive information such as API keys and passwords in the commits being pushed to prevent credentials from leaking.
+Runs [Gitleaks](https://github.com/gitleaks/gitleaks) to detect sensitive information such as API keys and passwords in the commits being pushed to prevent credentials from leaking. Every commit derived by [`getPushedCommits`](#getpushedcommits) is scanned, including commits on merged side branches, on both branch and tag pushes.
 
 The following parameters can be configured:
 
@@ -188,13 +196,13 @@ The following parameters can be configured:
 - `noColor`: Controls color output formatting
 - `configPath`: Sets a custom Gitleaks rules file
 
-This processor runs the Gitleaks check starting from the root commit to the `commitFrom` value present in the push. If the Gitleaks check fails (nonzero exit code), or otherwise cannot spawn, the push will be blocked.
+This processor runs the Gitleaks check over the commits reachable from the pushed commit that are not already on a remote branch or tag (the range `getPushedCommits` uses), showing each merge against its first parent. If the Gitleaks check fails (nonzero exit code), or otherwise cannot spawn, the push will be blocked.
 
 Source: [/src/proxy/processors/push-action/gitleaks.ts](https://github.com/finos/git-proxy/blob/main/src/proxy/processors/push-action/gitleaks.ts)
 
 ## `scanDiff`
 
-A **configurable** processor that blocks pushes containing diff (changes) that match the provided literals or patterns. These patterns can be configured in the `commitConfig.diff` entry in `proxy.config.json` or the active configuration file:
+A **configurable** processor that blocks pushes containing diff (changes) that match the provided literals or patterns. It scans the patch of every pushed commit as well as the net diff, so content added in one commit and removed in a later one is still detected. These patterns can be configured in the `commitConfig.diff` entry in `proxy.config.json` or the active configuration file:
 
 ```json
 "commitConfig": {

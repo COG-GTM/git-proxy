@@ -186,6 +186,10 @@ const PushDetails = () => {
       navigate('/login', { replace: true });
       return;
     }
+    if (result.status === 409) {
+      // decided by someone else meanwhile: refetch so the review controls disappear
+      void queryClient.invalidateQueries({ queryKey: pushQueryKeys.all });
+    }
     setMessage(result.message || 'Something went wrong...');
   };
 
@@ -273,7 +277,17 @@ const PushDetails = () => {
   const repoBranch = trimPrefixRefsHeads(push.branch ?? '');
   const repoUrl = push.url;
   const repoWebUrl = trimTrailingDotGit(repoUrl);
-  const pendingActions = !(push.canceled || push.rejected || push.authorised || push.attemptOf);
+  // mirrors the service's pending predicate: review actions on anything else return 409
+  const pendingActions =
+    push.blocked === true &&
+    !(
+      push.canceled ||
+      push.rejected ||
+      push.authorised ||
+      push.error ||
+      push.autoRejected ||
+      push.attemptOf
+    );
   const { canCancel, canApproveReject } = permissions;
 
   /** `commitTo` may not exist on the remote until the push has been approved and completed through the proxy. */

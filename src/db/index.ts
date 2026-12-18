@@ -46,6 +46,9 @@ import { collectUserProfileEmailVariants } from './userProfilePushQuery';
 import { activityPrimaryStatusFromFlags } from '../activity/activityPrimaryStatus';
 import { hasVerifiedPusher, planAuditRecord } from './auditRecord';
 import { normaliseScmLogin } from './helper';
+import { isPushPending } from './pushState';
+
+export { isPushPending, PushNotPendingError } from './pushState';
 
 let _sink: Sink | null = null;
 
@@ -198,19 +201,29 @@ export const canUserApproveRejectPush = async (id: string, user: string) => {
   }
 };
 
-export const canUserCancelPush = async (id: string, user: string) => {
+/**
+ * Only the user who made the push (as verified when the push was received) or
+ * an administrator may cancel it, and only while it is still pending review.
+ * `isAdmin` is the caller's effective role as authenticated (e.g. JWT role
+ * mapping), not whatever a local account of the same name has.
+ */
+export const canUserCancelPush = async (id: string, user: string, isAdmin = false) => {
   const action = await getPush(id);
-  if (!action) {
+  if (!action || !isPushPending(action)) {
     return false;
   }
-
-  const isAllowed = await isUserPushAllowed(action.url, user);
-
-  if (isAllowed) {
+  if (isAdmin) {
     return true;
-  } else {
+  }
+  if (!user) {
     return false;
   }
+
+  const isPusher =
+    action.pusherVerified === true &&
+    typeof action.user === 'string' &&
+    action.user.toLowerCase() === user.toLowerCase();
+  return isPusher;
 };
 
 export const runMigrations = (): Promise<void> => applyMigrations(start(), migrations);

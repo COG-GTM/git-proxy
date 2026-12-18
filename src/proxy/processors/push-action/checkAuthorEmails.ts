@@ -28,7 +28,10 @@ const isEmailAllowed = (email: string): boolean => {
     return false;
   }
 
-  const [emailLocal, emailDomain] = email.split('@');
+  // The domain follows the last '@': a quoted local part may itself contain '@'.
+  const at = email.lastIndexOf('@');
+  const emailLocal = email.slice(0, at);
+  const emailDomain = email.slice(at + 1);
 
   if (
     commitConfig?.author?.email?.domain?.allow &&

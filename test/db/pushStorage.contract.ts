@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Action, PushType, RequestType, Step } from '../../src/proxy/actions';
 import { canonicalRemoteUrl } from '../../src/activity/canonicalRemoteUrl';
 import type { Sink } from '../../src/db/types';
+import { PushNotPendingError } from '../../src/db/pushState';
 
 type PushStorage = Pick<
   Sink,
@@ -229,27 +230,105 @@ export const definePushStorageContract = (
     });
 
     it('preserves full legacy records through review decisions and cancellation', async () => {
-      await sink.writeAudit(makePush());
+      await Promise.all(ids.map((id) => sink.writeAudit(makePush(id))));
       await sink.authorise(ids[0], attestation);
-      expect(await sink.getPush(ids[0])).toMatchObject({
-        authorised: true,
-        canceled: false,
-        rejected: false,
-      });
-      await sink.reject(ids[0], rejection);
-      expect(await sink.getPush(ids[0])).toMatchObject({
-        authorised: false,
-        canceled: false,
-        rejected: true,
-      });
-      await sink.cancel(ids[0]);
+      await sink.reject(ids[1], rejection);
+      await sink.cancel(ids[2]);
 
+      const [approved, rejected, canceled] = await Promise.all(ids.map((id) => sink.getPush(id)));
+      expect(approved).toMatchObject({ authorised: true, canceled: false, rejected: false });
+      expect(approved?.attestation?.reviewer).toEqual(attestation.reviewer);
+      expect(rejected).toMatchObject({ authorised: false, canceled: false, rejected: true });
+      expect(rejected?.rejection?.reason).toBe(rejection.reason);
+      expect(canceled).toMatchObject({ authorised: false, canceled: true, rejected: false });
+      for (const detail of [approved, rejected, canceled]) {
+        expect(detail?.steps[0].content).toBe(diff);
+        expect(detail?.steps[0].logs).toEqual([`diff - ${diff}`]);
+      }
+    });
+
+    it.each([
+      ['authorised', { authorised: true }],
+      ['rejected', { rejected: true }],
+      ['canceled', { canceled: true }],
+      ['auto-rejected', { autoRejected: true }],
+      ['errored', { error: true }],
+      ['not blocked', { blocked: false }],
+    ] as const)(
+      'refuses every review decision on a %s push and leaves it unchanged',
+      async (_state, fields) => {
+        const action = makePush();
+        Object.assign(action, fields);
+        await sink.writeAudit(action);
+        const before = await sink.getPush(action.id);
+
+        await expect(sink.authorise(action.id, attestation)).rejects.toBeInstanceOf(
+          PushNotPendingError,
+        );
+        await expect(sink.reject(action.id, rejection)).rejects.toBeInstanceOf(PushNotPendingError);
+        await expect(sink.cancel(action.id)).rejects.toBeInstanceOf(PushNotPendingError);
+
+        expect(await sink.getPush(action.id)).toEqual(before);
+      },
+    );
+
+    it('records the system rejection of an auto-rejected push exactly once', async () => {
+      const action = makePush();
+      action.autoRejected = true;
+      await sink.writeAudit(action);
+      const automated = { ...rejection, automated: true };
+
+      await sink.reject(action.id, automated);
+
+      const detail = await sink.getPush(action.id);
+      expect(detail?.rejected).toBe(true);
+      expect(detail?.autoRejected).toBe(true);
+      expect(detail?.rejection).toEqual(JSON.parse(JSON.stringify(automated)));
+      await expect(sink.reject(action.id, automated)).rejects.toBeInstanceOf(PushNotPendingError);
+    });
+
+    it('records the system rejection of an auto-rejected push a later step failed', async () => {
+      const action = makePush();
+      Object.assign(action, { autoRejected: true, error: true, blocked: false });
+      await sink.writeAudit(action);
+
+      await sink.reject(action.id, { ...rejection, automated: true });
+
+      const detail = await sink.getPush(action.id);
+      expect(detail?.rejected).toBe(true);
+      expect(detail?.error).toBe(true);
+      expect(detail?.rejection?.automated).toBe(true);
+    });
+
+    it('refuses a system rejection of a push no hook rejected', async () => {
+      await sink.writeAudit(makePush());
+      const before = await sink.getPush(ids[0]);
+
+      await expect(sink.reject(ids[0], { ...rejection, automated: true })).rejects.toBeInstanceOf(
+        PushNotPendingError,
+      );
+      expect(await sink.getPush(ids[0])).toEqual(before);
+    });
+
+    it('applies exactly one of several concurrent review decisions', async () => {
+      await sink.writeAudit(makePush());
+      const results = await Promise.allSettled([
+        sink.authorise(ids[0], attestation),
+        sink.reject(ids[0], rejection),
+        sink.cancel(ids[0]),
+        sink.authorise(ids[0], attestation),
+      ]);
+
+      const applied = results.filter((r) => r.status === 'fulfilled');
+      const refused = results.filter((r) => r.status === 'rejected');
+      expect(applied).toHaveLength(1);
+      expect(refused).toHaveLength(3);
+      for (const r of refused) {
+        expect((r as PromiseRejectedResult).reason).toBeInstanceOf(PushNotPendingError);
+      }
       const detail = await sink.getPush(ids[0]);
-      expect(detail).toMatchObject({ authorised: false, canceled: true, rejected: false });
-      expect(detail?.steps[0].content).toBe(diff);
-      expect(detail?.steps[0].logs).toEqual([`diff - ${diff}`]);
-      expect(detail?.attestation?.reviewer).toEqual(attestation.reviewer);
-      expect(detail?.rejection?.reason).toBe(rejection.reason);
+      const decided = [detail?.authorised, detail?.rejected, detail?.canceled].filter(Boolean);
+      expect(decided).toHaveLength(1);
     });
 
     it('keeps activity counts and timestamps correct after updates and deletion', async () => {

@@ -124,6 +124,10 @@ class Action {
   tags?: string[]; // legacy records can contain multiple tags
   tagData?: TagData[];
   newIdxFiles?: string[];
+  /** Commits the push introduces, derived from the repository after writePack. */
+  pushedCommits?: string[];
+  /** Commit (or empty tree) the review diff is taken against, derived with pushedCommits. */
+  diffBase?: string;
   protocol?: 'https' | 'ssh';
   capabilities?: string[];
   pullAuthStrategy?:
