@@ -34,7 +34,12 @@ const exec = async (req: Request, action: Action) => {
 
     runGitSync(repoPath, ['config', 'receive.unpackLimit', '0']);
     const before = new Set(fs.readdirSync(packDir).filter((f) => f.endsWith('.idx')));
-    runGitSync(action.proxyGitPath, ['receive-pack', '--stateless-rpc', action.repoName], req.body);
+    // auto-maintenance can repack the received pack away before checkHiddenCommits reads it
+    runGitSync(
+      action.proxyGitPath,
+      ['-c', 'receive.autogc=false', 'receive-pack', '--stateless-rpc', action.repoName],
+      req.body,
+    );
     const newIdxFiles = [
       ...new Set(fs.readdirSync(packDir).filter((f) => f.endsWith('.idx') && !before.has(f))),
     ];
