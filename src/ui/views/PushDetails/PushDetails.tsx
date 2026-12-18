@@ -130,6 +130,21 @@ function CanceledPushBanner({ push }: { push: PushActionView }): React.ReactElem
   );
 }
 
+function PushAttemptBanner({ push }: { push: PushActionView }): React.ReactElement {
+  return (
+    <div className='w-full min-w-0'>
+      <Banner variant='warning' layout='compact' flush>
+        <Banner.Title as='h2' className='!text-base'>
+          Recorded push attempt
+        </Banner.Title>
+        <Banner.Description>
+          {push.errorMessage ?? 'This request was recorded separately and cannot be reviewed.'}
+        </Banner.Description>
+      </Banner>
+    </div>
+  );
+}
+
 const PushDetails = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -235,7 +250,7 @@ const PushDetails = () => {
   const changeFileCount = countDiffFiles(diffText);
   const stepCount = push.steps?.length ?? 0;
 
-  let statusTitle: PushStatusTitle = 'Pending';
+  let statusTitle: PushStatusTitle = push.attemptOf ? 'Rejected' : 'Pending';
   if (push.canceled) {
     statusTitle = 'Canceled';
   }
@@ -257,7 +272,7 @@ const PushDetails = () => {
   const repoBranch = trimPrefixRefsHeads(push.branch ?? '');
   const repoUrl = push.url;
   const repoWebUrl = trimTrailingDotGit(repoUrl);
-  const pendingActions = !(push.canceled || push.rejected || push.authorised);
+  const pendingActions = !(push.canceled || push.rejected || push.authorised || push.attemptOf);
   const { canCancel, canApproveReject } = permissions;
 
   /** `commitTo` may not exist on the remote until the push has been approved and completed through the proxy. */
@@ -357,7 +372,9 @@ const PushDetails = () => {
           ) : (
             <PageHeader.Navigation aria-label='Push outcome'>
               <Stack direction='vertical' gap='normal' padding='none' className='min-w-0 w-full'>
-                {push.rejected && push.rejection ? (
+                {push.attemptOf ? (
+                  <PushAttemptBanner push={push} />
+                ) : push.rejected && push.rejection ? (
                   <RejectionInfo push={push} />
                 ) : push.canceled ? (
                   <CanceledPushBanner push={push} />
