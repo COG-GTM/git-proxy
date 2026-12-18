@@ -509,7 +509,12 @@ describe('Generated Config (QuickType)', () => {
       const result = Convert.toGitProxyConfig(JSON.stringify(defaultSettings));
 
       assert.isObject(result);
-      assert.isString(result.cookieSecret);
+      // No cookie secret is shipped: it must be supplied or is generated at startup.
+      expect(result.cookieSecret).toBeUndefined();
+      expect(result.trustProxy).toBe(0);
+      expect(result.allowAnonymousApiReads).toBe(false);
+      expect(result.sessionCookieSameSite).toBe('lax');
+      assert.isObject(result.loginRateLimit);
       assert.isArray(result.authorisedList);
       assert.isArray(result.authentication);
       assert.isArray(result.sink);

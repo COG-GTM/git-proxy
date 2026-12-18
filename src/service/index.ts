@@ -55,14 +55,15 @@ const getServiceTLSOptions = () => ({
  *
  * Configuration Options:
  * 1. Production (restrictive): ALLOWED_ORIGINS='https://gitproxy.company.com,https://gitproxy-staging.company.com'
- * 2. Development (permissive): ALLOWED_ORIGINS='*'
- * 3. Local dev with Vite: ALLOWED_ORIGINS='http://localhost:3000'
- * 4. Same-origin only: Leave ALLOWED_ORIGINS unset or empty
+ * 2. Local dev with Vite: ALLOWED_ORIGINS='http://localhost:3000'
+ * 3. Same-origin only: Leave ALLOWED_ORIGINS unset or empty
+ * 4. Any origin without credentials: ALLOWED_ORIGINS='*'. Responses carry
+ *    `Access-Control-Allow-Origin: *` and never allow credentials, so other sites cannot make
+ *    requests with the user's session cookie. Logged-in cross-origin UIs must be listed explicitly.
  *
  * Examples:
  * - Single origin: ALLOWED_ORIGINS='https://example.com'
  * - Multiple origins: ALLOWED_ORIGINS='http://localhost:3000,https://example.com'
- * - All origins (testing): ALLOWED_ORIGINS='*'
  * - Same-origin only: ALLOWED_ORIGINS='' or unset
  */
 
@@ -100,11 +101,6 @@ function corsOriginCallback(
 ) {
   const allowedOrigins = getAllowedOrigins();
 
-  // Allow all origins
-  if (allowedOrigins === '*') {
-    return callback(null, true);
-  }
-
   // No ALLOWED_ORIGINS set - only allow same-origin (no origin header)
   if (!allowedOrigins) {
     if (!origin) {
@@ -114,21 +110,31 @@ function corsOriginCallback(
   }
 
   // Check if origin is in the allowed list
-  if (!origin || allowedOrigins.includes(origin)) {
+  if (!origin || (allowedOrigins !== '*' && allowedOrigins.includes(origin))) {
     return callback(null, true);
   }
 
   callback(new Error('Not allowed by CORS'));
 }
 
-const corsOptions: cors.CorsOptions = {
-  origin: corsOriginCallback,
-  credentials: true, // Allow credentials (cookies, authorization headers)
+const baseCorsOptions: cors.CorsOptions = {
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-CSRF-TOKEN'],
   exposedHeaders: ['Set-Cookie'],
   maxAge: 86400, // 24 hours
 };
+
+/**
+ * Builds the CORS options. A wildcard origin is never combined with credentials: reflecting any
+ * origin while allowing credentials would let any website read the API as the logged-in user.
+ * @return {cors.CorsOptions} the CORS options for the current ALLOWED_ORIGINS value
+ */
+export function getCorsOptions(): cors.CorsOptions {
+  if (getAllowedOrigins() === '*') {
+    return { ...baseCorsOptions, origin: '*', credentials: false };
+  }
+  return { ...baseCorsOptions, origin: corsOriginCallback, credentials: true };
+}
 
 /**
  * Internal function used to bootstrap GitProxy's API express application.
@@ -146,8 +152,15 @@ async function createApp(proxy: Proxy): Promise<Express> {
   // Before we can bind the routes - we need the passport strategy
   const passport = await configure();
   const absBuildPath = UI_BUILD_PATH;
-  app.use(cors(corsOptions));
-  app.set('trust proxy', 1);
+  if (getAllowedOrigins() === '*') {
+    console.warn(
+      'ALLOWED_ORIGINS=* allows any origin without credentials. List the UI origins explicitly to allow logged-in cross-origin requests.',
+    );
+  }
+  app.use(cors((_req, callback) => callback(null, getCorsOptions())));
+  // 0 hops means X-Forwarded-For is ignored and the socket address is the client IP.
+  const trustProxy = config.getTrustProxy();
+  app.set('trust proxy', trustProxy > 0 ? trustProxy : false);
   app.use(limiter);
 
   const backendType = config.getDatabase().type;
@@ -170,6 +183,7 @@ async function createApp(proxy: Proxy): Promise<Express> {
       cookie: {
         secure: 'auto',
         httpOnly: true,
+        sameSite: config.getSessionCookieSameSite(),
         maxAge: config.getSessionMaxAgeHours() * 60 * 60 * 1000,
       },
     }),
