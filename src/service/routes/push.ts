@@ -75,7 +75,9 @@ router.get('/:id/permissions', async (req: Request<{ id: string }>, res: Respons
     return;
   }
   const canCancel = await db.canUserCancelPush(id, username, isAdminUser(req.user));
+  // approve and reject both refuse a push with no recorded pusher
   const canApproveReject =
+    Boolean(push.user) &&
     db.isPushPending(push) &&
     !(await isOwnPush(push, username)) &&
     (await db.canUserApproveRejectPush(id, username));

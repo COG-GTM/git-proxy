@@ -574,6 +574,13 @@ describe('Push API', () => {
       .set('Cookie', `${cookie}`);
     expect(other.status).toBe(200);
     expect(other.body.canCancel).toBe(false);
+    expect(other.body.canApproveReject).toBe(true);
+
+    await db.writeAudit({ ...TEST_PUSH, user: undefined } as unknown as Action);
+    const noPusher = await request(app)
+      .get(`/api/v1/push/${TEST_PUSH.id}/permissions`)
+      .set('Cookie', `${cookie}`);
+    expect(noPusher.body.canApproveReject).toBe(false);
   });
 
   it('should return 409 when the push is decided while cancel permission is checked', async () => {
