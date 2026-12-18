@@ -79,6 +79,7 @@ describe('auditRecord', () => {
       expect(isProtectedRecord(approved('alice'))).toBe(true);
       expect(isProtectedRecord(verified('alice', { blocked: true }))).toBe(true);
       expect(isProtectedRecord(verified('alice', { error: true }))).toBe(false);
+      expect(isProtectedRecord({ ...approved('alice'), error: true } as Action)).toBe(true);
       expect(isProtectedRecord(verified('alice', { rejected: true }))).toBe(false);
       expect(isProtectedRecord(verified('alice', { canceled: true }))).toBe(false);
     });

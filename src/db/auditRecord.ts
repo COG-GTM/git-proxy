@@ -57,6 +57,9 @@ export const hasVerifiedPusher = (action: Action): boolean =>
  * @return {boolean} whether the record is protected from replacement
  */
 export const isProtectedRecord = (push: Action): boolean => {
+  // An approval stays in force while the record also carries an error flag (approval does
+  // not clear it), so check it directly rather than through the error-first status.
+  if (push.authorised === true && push.rejected !== true && push.canceled !== true) return true;
   const status = activityPrimaryStatusFromFlags(push);
   return status === 'pending' || status === 'approved';
 };
