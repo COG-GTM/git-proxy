@@ -279,6 +279,32 @@ describe('push contents derived from the repository', () => {
     expect(stepError(action, 'checkHiddenCommits')).toContain(hidden);
   });
 
+  it('accepts a pack that resends commits already on another remote branch', async () => {
+    git(client, ['checkout', '-q', '-b', 'side-upstream', base]);
+    const sideOlder = commitFile(client, 'src/older.txt', 'older\n', 'side older');
+    const sideOld = commitFile(client, 'src/side.txt', 'one\n', 'side one');
+    commitFile(client, 'src/side.txt', 'two\n', 'side two');
+    git(client, ['push', '-q', 'origin', 'side-upstream']);
+    git(path.join(proxyGitPath, 'repo.git'), ['fetch', '-q', 'origin']);
+    git(client, ['checkout', '-q', '-b', 'merge-old-side', base]);
+    commitFile(client, 'src/m.txt', 'm\n', 'feature');
+    git(client, ['merge', '-q', '--no-ff', '-m', 'merge old side', sideOld]);
+    const tip = gitText(client, ['rev-parse', 'HEAD']);
+    // a client that has not fetched the remote's newer side tip sends the old side commit
+    const pack = thinPack(client, tip, [base]);
+
+    const body = receivePackBody(EMPTY_COMMIT_HASH, tip, 'refs/heads/merge-old-side', pack);
+    const action = await runChain(
+      makeAction(EMPTY_COMMIT_HASH, tip, 'refs/heads/merge-old-side', body),
+      body,
+    );
+
+    expect(stepError(action, 'checkHiddenCommits')).toBeFalsy();
+    expect(action.error).toBeFalsy();
+    expect(action.pushedCommits).not.toContain(sideOld);
+    expect(action.pushedCommits).not.toContain(sideOlder);
+  });
+
   it('scans each pushed commit, not only the net diff', async () => {
     git(client, ['checkout', '-q', '-b', 'scrubbed']);
     commitFile(client, 'src/app.txt', `v1\n${SECRET}\n`, 'add secret');

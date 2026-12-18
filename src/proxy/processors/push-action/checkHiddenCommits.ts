@@ -31,8 +31,10 @@ const lines = (out: Buffer): string[] => out.toString('utf8').split('\n').filter
  * Every object in the pushed pack must be part of what the push introduces, so
  * a reviewer sees everything that reaches the remote. Objects (commits, trees,
  * blobs and tags) that nothing in the pushed range references are rejected. The
- * only exception is objects of the commits the push builds on: receive-pack
- * appends those to complete a thin pack, and they already exist on the remote.
+ * only exceptions are objects the remote already has: those of the commits the
+ * push builds on, which receive-pack appends to complete a thin pack, and commits
+ * (with their trees and blobs) reachable from the remote's refs, which a client
+ * resends when it does not know the remote's current tip.
  *
  * Any git failure blocks the push: a partial object listing cannot be trusted.
  */
@@ -64,13 +66,13 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
     }
 
     const packPath = path.join('.git', 'objects', 'pack');
-    const packObjects = new Set<string>();
+    const packObjects = new Map<string, string>();
     for (const idxFile of action.newIdxFiles ?? []) {
       for (const line of lines(
         runGitSync(repoPath, ['verify-pack', '-v', path.join(packPath, idxFile)]),
       )) {
         const [id, type] = line.split(/\s+/);
-        if (OBJECT_TYPES.has(type) && isValidGitObjectId(id)) packObjects.add(id);
+        if (OBJECT_TYPES.has(type) && isValidGitObjectId(id)) packObjects.set(id, type);
       }
     }
     step.log(`Total objects in the pack: ${packObjects.size}`);
@@ -91,7 +93,7 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
     }
     step.log(`Total introduced objects: ${introduced.size}`);
 
-    let unreferenced = [...packObjects].filter((id) => !introduced.has(id));
+    let unreferenced = [...packObjects.keys()].filter((id) => !introduced.has(id));
     if (unreferenced.length && edges.length) {
       const base = new Set(
         lines(
@@ -103,6 +105,33 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
         ).map((line) => line.split(' ')[0]),
       );
       unreferenced = unreferenced.filter((id) => !base.has(id));
+    }
+
+    const unreferencedCommits = unreferenced.filter((id) => packObjects.get(id) === 'commit');
+    if (unreferencedCommits.length) {
+      const [, ...remoteRefs] = pushedRevisionArgs(action);
+      const notOnRemote = new Set(
+        lines(
+          runGitSync(
+            repoPath,
+            ['rev-list', '--stdin', ...remoteRefs],
+            unreferencedCommits.join('\n') + '\n',
+          ),
+        ),
+      );
+      const onRemote = unreferencedCommits.filter((id) => !notOnRemote.has(id));
+      if (onRemote.length) {
+        const known = new Set(
+          lines(
+            runGitSync(
+              repoPath,
+              ['rev-list', '--objects', '--no-walk', '--stdin'],
+              onRemote.join('\n') + '\n',
+            ),
+          ).map((line) => line.split(' ')[0]),
+        );
+        unreferenced = unreferenced.filter((id) => !known.has(id));
+      }
     }
 
     if (unreferenced.length) {
