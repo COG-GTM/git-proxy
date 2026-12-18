@@ -349,6 +349,19 @@ describe('user configuration', () => {
     expect(() => config.getCookieSecret()).toThrow(/published default/);
   });
 
+  it('should reject the published default cookieSecret inside a list of secrets', async () => {
+    delete process.env.GIT_PROXY_COOKIE_SECRET;
+    fs.writeFileSync(
+      tempUserFile,
+      JSON.stringify({ cookieSecret: ['a-new-random-secret', 'cookie secret'] }),
+    );
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    expect(() => config.getCookieSecret()).toThrow(/published default/);
+  });
+
   it('should generate a stable random cookieSecret when none is configured', async () => {
     delete process.env.GIT_PROXY_COOKIE_SECRET;
     fs.writeFileSync(tempUserFile, '{}');

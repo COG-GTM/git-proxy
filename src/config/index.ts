@@ -471,7 +471,9 @@ let _generatedCookieSecret: string | null = null;
 export const getCookieSecret = (): string => {
   const config = loadFullConfiguration();
 
-  if (config.cookieSecret === LEGACY_DEFAULT_COOKIE_SECRET) {
+  // express-session also accepts an array of secrets and verifies signatures with every entry.
+  const configuredSecrets: unknown[] = ([] as unknown[]).concat(config.cookieSecret ?? []);
+  if (configuredSecrets.includes(LEGACY_DEFAULT_COOKIE_SECRET)) {
     throw new Error(
       `cookieSecret is set to the published default "${LEGACY_DEFAULT_COOKIE_SECRET}". Set GIT_PROXY_COOKIE_SECRET (or cookieSecret) to a random value of at least 32 bytes.`,
     );
