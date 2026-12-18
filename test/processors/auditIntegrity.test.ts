@@ -140,7 +140,8 @@ describe('audit integrity of chain runs', () => {
       headers: {},
     } as Partial<Request>);
 
-    expect(attack.id).toBe(legit.id);
+    expect(attack.id).toMatch(/^attempt-/);
+    expect((await db.getPush(attack.id))?.attemptOf).toBe(legit.id);
     expect(attack.error).toBe(true);
     const stored = await db.getPush(legit.id);
     expect(stored).toMatchObject({ authorised: true, user: 'alice', pusherVerified: true });
@@ -170,6 +171,8 @@ describe('audit integrity of chain runs', () => {
     expect(approvedByHook.error).toBe(true);
     expect(approvedByHook.autoApproved).toBe(false);
     expect(approvedByHook.errorMessage).toContain('another pusher');
+    expect(approvedByHook.id).toMatch(/^attempt-/);
+    expect((await db.getPush(approvedByHook.id))?.attemptOf).toBe(legit.id);
     const rejectedByHook = await verifiedPush('bob', { autoRejected: true });
     expect(rejectedByHook.autoRejected).toBe(false);
 
@@ -192,9 +195,9 @@ describe('audit integrity of chain runs', () => {
       headers: {},
     } as Partial<Request>);
 
-    expect(await db.getPush(attack.id)).toBeNull();
-    const [summary] = await attemptsFor(attack.id);
-    const record = await db.getPush(summary.id);
+    const record = await db.getPush(attack.id);
+    expect(record?.attemptOf).toBeTruthy();
+    expect(await db.getPush(record!.attemptOf!)).toBeNull();
     expect(record?.commitData).toEqual([]);
     expect(record?.steps.find((s) => s.stepName === 'resolveUserFromToken')?.errorMessage).toMatch(
       /no credentials/,

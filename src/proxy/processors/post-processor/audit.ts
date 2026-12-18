@@ -26,7 +26,9 @@ const exec = async (_req: Request, action: Action) => {
     const record = await recordChainAudit(action);
     if (record !== action) {
       // The push ID holds no record of this run (or another pusher's), so automatic
-      // decisions, which act on the push ID, must not run for it.
+      // decisions, which act on the push ID, must not run for it, and later consumers
+      // (terminal events) must refer to the attempt record that was stored.
+      action.id = record.id;
       action.autoApproved = false;
       action.autoRejected = false;
       if (record.attemptReason === 'protected-record' && !action.error) {

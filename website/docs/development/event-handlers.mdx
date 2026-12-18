@@ -98,7 +98,7 @@ Every handler is called with an `EventDetails` object:
 
 ```ts
 interface EventDetails {
-  actionId: string;       // unique id of the action
+  actionId: string;       // unique id of the action (the attempt-… record ID for a push stored as an attempt)
   operation: 'push' | 'pull';
   phase: 'started' | 'completed' | 'pendingReview' | 'error' | 'permissionDenied';
   timestamp: number;      // epoch milliseconds
