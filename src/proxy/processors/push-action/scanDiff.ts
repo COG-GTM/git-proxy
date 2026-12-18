@@ -221,18 +221,20 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
   const netDiff = action.diff ?? steps.find((s) => s.stepName === 'diff')?.content;
 
   // The net diff hides content added and removed again within the push, so each
-  // pushed commit's own changes are scanned as well.
-  let commitPatches: string;
-  try {
-    commitPatches = await getCommitPatches(action);
-  } catch (error: unknown) {
-    step.setError(
-      `Your push has been blocked because the pushed commits could not be scanned: ${getErrorMessage(error)}`,
-    );
-    action.addStep(step);
-    return action;
+  // pushed commit's own changes are scanned as well (only when there is a rule to apply).
+  let commitPatches = '';
+  if (combineMatches(action.project).length > 0) {
+    try {
+      commitPatches = await getCommitPatches(action);
+    } catch (error: unknown) {
+      step.setError(
+        `Your push has been blocked because the pushed commits could not be scanned: ${getErrorMessage(error)}`,
+      );
+      action.addStep(step);
+      return action;
+    }
+    step.log(`Scanning ${action.pushedCommits?.length ?? 0} pushed commit(s) individually`);
   }
-  step.log(`Scanning ${action.pushedCommits?.length ?? 0} pushed commit(s) individually`);
   const diff =
     typeof netDiff === 'string' && commitPatches ? `${netDiff}\n${commitPatches}` : netDiff;
 

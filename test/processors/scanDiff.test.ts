@@ -126,6 +126,25 @@ describe('Scan commit diff', () => {
     await db.deleteRepo(TEST_REPO._id);
   });
 
+  it('does not read the pushed commits when no diff rule is configured', async () => {
+    const configured = commitConfig.diff;
+    commitConfig.diff = { block: { literals: [], patterns: [], providers: {} } };
+    try {
+      const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+      // unreadable commits: reading them would block the push
+      action.pushedCommits = ['a'.repeat(40)];
+      action.proxyGitPath = '/nonexistent';
+      action.repoName = 'repo.git';
+      action.setDiff(generateDiff('harmless'));
+      action.setCommit('38cdc3e', '8a9c321');
+
+      const { error } = await processor.exec({} as Request, action);
+      expect(error).toBe(false);
+    } finally {
+      commitConfig.diff = configured;
+    }
+  });
+
   it('prefers action.diff over diff step content if both exist', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
     action.pushedCommits = [];
