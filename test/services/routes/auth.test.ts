@@ -21,6 +21,7 @@ import authRoutes from '../../../src/service/routes/auth';
 import * as db from '../../../src/db';
 import * as config from '../../../src/config';
 import bcryptjs from 'bcryptjs';
+import { getPassport } from '../../../src/service/passport';
 
 vi.mock('../../../src/db', () => ({
   findUser: vi.fn(),
@@ -387,6 +388,41 @@ describe('Auth API', () => {
       const res = await request(newApp('non-existent-user')).get('/auth/profile');
       expect(res.status).toBe(404);
       expect(res.body).toEqual({ message: 'User not found' });
+    });
+  });
+
+  describe('GET /openidconnect/callback', () => {
+    it('logs the username encoded so line breaks cannot forge log entries', async () => {
+      const log = vi.spyOn(console, 'log');
+      vi.spyOn(getPassport(), 'authenticate').mockImplementation(
+        ((_strategy: string, callback: (err: unknown, user: unknown, info: unknown) => void) =>
+          () =>
+            callback(
+              null,
+              { username: 'alice\nLogged in successfully. User: admin' },
+              undefined,
+            )) as any,
+      );
+      const app = express();
+      app.use((req, _res, next) => {
+        (req as any).logIn = (_user: unknown, cb: (err?: unknown) => void) => cb();
+        next();
+      });
+      app.use('/auth', authRoutes.router);
+
+      const res = await request(app).get('/auth/openidconnect/callback');
+
+      expect(res.status).toBe(302);
+      const lines = log.mock.calls.map((args) => args.join(' '));
+      expect(lines).toContain(
+        'Logged in successfully. User: "alice\\nLogged in successfully. User: admin"',
+      );
+      expect(
+        lines
+          .join('\n')
+          .split('\n')
+          .filter((l) => l.startsWith('Logged in')),
+      ).toHaveLength(1);
     });
   });
 
