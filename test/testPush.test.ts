@@ -590,6 +590,37 @@ describe('Push API', () => {
     }
   });
 
+  it('should NOT allow rejecting or canceling a recorded push attempt', async () => {
+    const attempt = {
+      ...TEST_PUSH,
+      id: `attempt-${TEST_PUSH.id}`,
+      attemptOf: TEST_PUSH.id,
+      attemptReason: 'protected-record',
+    } as Action;
+    await db.writeAudit(attempt);
+    try {
+      await loginAsApprover();
+      const rejected = await request(app)
+        .post(`/api/v1/push/${attempt.id}/reject`)
+        .set('Cookie', `${cookie}`)
+        .send({ reason: 'not wanted' });
+      expect(rejected.status).toBe(409);
+      expect(rejected.body.message).toContain('cannot be rejected');
+
+      const canceled = await request(app)
+        .post(`/api/v1/push/${attempt.id}/cancel`)
+        .set('Cookie', `${cookie}`);
+      expect(canceled.status).toBe(409);
+      expect(canceled.body.message).toContain('cannot be canceled');
+
+      const stored = await db.getPush(attempt.id);
+      expect(stored?.rejected).toBeFalsy();
+      expect(stored?.canceled).toBeFalsy();
+    } finally {
+      await db.deletePush(attempt.id);
+    }
+  });
+
   it('should admit filter options when fetching pushes', async () => {
     const testPush = { ...TEST_PUSH };
     testPush.error = true;

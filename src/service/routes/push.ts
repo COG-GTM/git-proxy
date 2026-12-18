@@ -85,6 +85,11 @@ router.post('/:id/reject', async (req: Request<{ id: string }>, res: Response) =
   const push = await getValidPushOrRespond(id, res);
   if (!push) return;
 
+  if (push.attemptOf) {
+    res.status(409).send({ message: attemptDecisionMessage('rejected') });
+    return;
+  }
+
   if (await isOwnPush(push, username)) {
     res.status(403).send({
       message: `Cannot reject your own changes`,
@@ -160,10 +165,7 @@ router.post(
     // Attempt records hold no commits or diff to review and stand in for a push ID they
     // were deliberately kept away from; approving one would bypass that protection.
     if (push.attemptOf) {
-      res.status(409).send({
-        message:
-          'This is a recorded push attempt, not a push awaiting review, and cannot be approved.',
-      });
+      res.status(409).send({ message: attemptDecisionMessage('approved') });
       return;
     }
 
@@ -228,6 +230,11 @@ router.post('/:id/cancel', async (req: Request<{ id: string }>, res: Response) =
   const id = req.params.id;
   const { username } = req.user as { username: string };
 
+  if ((await db.getPush(id))?.attemptOf) {
+    res.status(409).send({ message: attemptDecisionMessage('canceled') });
+    return;
+  }
+
   const isAllowed = await db.canUserCancelPush(id, username);
 
   if (isAllowed) {
@@ -241,6 +248,11 @@ router.post('/:id/cancel', async (req: Request<{ id: string }>, res: Response) =
     });
   }
 });
+
+// Attempt records stand in for a push ID they were kept away from; no decision applies to them.
+function attemptDecisionMessage(decision: 'approved' | 'rejected' | 'canceled'): string {
+  return `This is a recorded push attempt, not a push awaiting review, and cannot be ${decision}.`;
+}
 
 async function getValidPushOrRespond(id: string, res: Response) {
   console.log('getValidPushOrRespond', { id });
