@@ -33,6 +33,7 @@ export function usePushPermissionsQuery(id: string | undefined) {
       return DEFAULT_PERMISSIONS;
     },
     enabled: Boolean(id),
-    initialData: DEFAULT_PERMISSIONS,
+    // a placeholder, not cached data: the permissions are always fetched
+    placeholderData: DEFAULT_PERMISSIONS,
   });
 }
