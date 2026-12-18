@@ -782,7 +782,7 @@ Sample values:
     {
       "type": "http",
       "enabled": true,
-      "url": "http://config-service.com/git-proxy-config",
+      "url": "https://config-service.com/git-proxy-config",
       "headers": {},
       "auth": {
         "type": "bearer",
