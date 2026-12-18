@@ -132,12 +132,27 @@ describe('checkHiddenCommits.exec', () => {
         ]),
       )
       .mockReturnValueOnce(ok(`${NEW}\n-${OLD}\n`))
-      .mockReturnValueOnce(ok(`${OLD}\n${BASE_TREE} \n`));
+      .mockReturnValueOnce(ok(`${OLD}\n${BASE_TREE} \n`))
+      .mockReturnValueOnce(ok(type === 'commit' ? `${NEW} ${OLD}\n${id}\n` : `${NEW} ${OLD}\n`))
+      .mockReturnValueOnce(ok(type === 'commit' ? `${id}\n${OLD}\n` : `${OLD}\n`));
 
     await checkHidden(req, action);
 
     expect(action.error).toBe(true);
     expect(step()?.errorMessage).toContain(`Unreferenced objects in pack (1): ${id}.`);
+    expect(mockSpawnSync.mock.calls[3][1]).toEqual([
+      'rev-list',
+      '--no-walk=unsorted',
+      '--parents',
+      '--stdin',
+    ]);
+    expect(mockSpawnSync.mock.calls[4][1]).toEqual([
+      'rev-list',
+      '--stdin',
+      '--not',
+      '--remotes',
+      '--tags',
+    ]);
     expect(step()?.logs).toContain('checkHiddenCommits - Unreferenced objects: 1');
   });
 
