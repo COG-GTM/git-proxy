@@ -196,7 +196,7 @@ The following parameters can be configured:
 - `noColor`: Controls color output formatting
 - `configPath`: Sets a custom Gitleaks rules file
 
-This processor runs the Gitleaks check starting from the root commit to the `commitFrom` value present in the push. If the Gitleaks check fails (nonzero exit code), or otherwise cannot spawn, the push will be blocked.
+This processor runs the Gitleaks check over the commits reachable from the pushed commit that are not already on a remote branch or tag (the range `getPushedCommits` uses), showing each merge against its first parent. If the Gitleaks check fails (nonzero exit code), or otherwise cannot spawn, the push will be blocked.
 
 Source: [/src/proxy/processors/push-action/gitleaks.ts](https://github.com/finos/git-proxy/blob/main/src/proxy/processors/push-action/gitleaks.ts)
 
