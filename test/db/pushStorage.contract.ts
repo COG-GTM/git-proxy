@@ -287,6 +287,19 @@ export const definePushStorageContract = (
       await expect(sink.reject(action.id, automated)).rejects.toBeInstanceOf(PushNotPendingError);
     });
 
+    it('records the system rejection of an auto-rejected push a later step failed', async () => {
+      const action = makePush();
+      Object.assign(action, { autoRejected: true, error: true, blocked: false });
+      await sink.writeAudit(action);
+
+      await sink.reject(action.id, { ...rejection, automated: true });
+
+      const detail = await sink.getPush(action.id);
+      expect(detail?.rejected).toBe(true);
+      expect(detail?.error).toBe(true);
+      expect(detail?.rejection?.automated).toBe(true);
+    });
+
     it('refuses a system rejection of a push no hook rejected', async () => {
       await sink.writeAudit(makePush());
       const before = await sink.getPush(ids[0]);

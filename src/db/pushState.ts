@@ -28,8 +28,9 @@ type PushReviewState = Pick<
  */
 export interface PendingOptions {
   /**
-   * The system recording the rejection a pre-receive hook decided on: the push
-   * carries `autoRejected` and is otherwise still awaiting its decision.
+   * The system recording the rejection a pre-receive hook decided on. It applies
+   * to any auto-rejected push that has no decision yet, including one a later
+   * step failed or that never reached blockForAuth, so the audit keeps it.
    */
   automatedRejection?: boolean;
 }
@@ -37,14 +38,15 @@ export interface PendingOptions {
 export const isPushPending = (
   push: Partial<PushReviewState> | null | undefined,
   { automatedRejection = false }: PendingOptions = {},
-): boolean =>
-  !!push &&
-  push.blocked === true &&
-  push.authorised !== true &&
-  push.rejected !== true &&
-  push.canceled !== true &&
-  push.error !== true &&
-  (automatedRejection ? push.autoRejected === true : push.autoRejected !== true);
+): boolean => {
+  if (!push || push.authorised === true || push.rejected === true || push.canceled === true) {
+    return false;
+  }
+  if (automatedRejection) {
+    return push.autoRejected === true;
+  }
+  return push.blocked === true && push.error !== true && push.autoRejected !== true;
+};
 
 /** Query matching the same records as {@link isPushPending}, for NeDB and MongoDB filters. */
 export const PENDING_PUSH_FILTER = {
@@ -57,10 +59,15 @@ export const PENDING_PUSH_FILTER = {
 } as const;
 
 /** Query matching the same records as {@link isPushPending} with the given options. */
-export const pendingPushFilter = ({ automatedRejection = false }: PendingOptions = {}) => ({
-  ...PENDING_PUSH_FILTER,
-  autoRejected: automatedRejection ? true : { $ne: true },
-});
+export const pendingPushFilter = ({ automatedRejection = false }: PendingOptions = {}) =>
+  automatedRejection
+    ? {
+        authorised: { $ne: true },
+        rejected: { $ne: true },
+        canceled: { $ne: true },
+        autoRejected: true,
+      }
+    : PENDING_PUSH_FILTER;
 
 /** Thrown by a sink when a review decision targets a push that is no longer pending. */
 export class PushNotPendingError extends Error {
