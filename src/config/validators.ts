@@ -182,8 +182,10 @@ function parseGitProxyConfig(raw: string, context: string): GitProxyConfig {
   try {
     return Convert.toGitProxyConfig(raw);
   } catch (error: unknown) {
-    throw new Error(`Invalid configuration format in ${context}: ${getErrorMessage(error)}`, {
-      cause: error,
-    });
+    // Type errors echo the offending value, which can hold source tokens or passwords,
+    // so neither the raw message nor the original error (as cause) is passed on.
+    const reason = getErrorMessage(error).replace(/ but got [\s\S]*$/, '');
+    // eslint-disable-next-line preserve-caught-error
+    throw new Error(`Invalid configuration format in ${context}: ${reason}`);
   }
 }

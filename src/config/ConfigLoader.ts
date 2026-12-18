@@ -78,6 +78,19 @@ function gitCacheDirName(repository: string): string {
   return createHash('sha256').update(repository).digest('hex');
 }
 
+// Earlier versions named the cache dir after the base64 URL, which embeds any credentials.
+function legacyGitCacheDirName(repository: string): string {
+  return Buffer.from(repository)
+    .toString('base64')
+    .replace(/[^a-zA-Z0-9]/g, '_');
+}
+
+async function removeLegacyGitCacheDir(cacheRoot: string, repository: string): Promise<void> {
+  const legacyDir = path.join(cacheRoot, legacyGitCacheDirName(repository));
+  if (path.dirname(legacyDir) !== cacheRoot) return;
+  await fs.promises.rm(legacyDir, { recursive: true, force: true });
+}
+
 // Keys a loaded (file/HTTP/Git) configuration source may never set: only the
 // local startup configuration decides where configuration comes from.
 const ALWAYS_PROTECTED_REMOTE_KEYS = ['configurationSources'] as const;
@@ -321,7 +334,14 @@ export class ConfigLoader extends EventEmitter {
     };
 
     return loadConfig(`HTTP: ${safeUrl}`, async () => {
-      const response = await axios.get(source.url, { headers });
+      const response = await axios.get(source.url, {
+        headers,
+        beforeRedirect: (options) => {
+          if (options.protocol !== 'https:') {
+            throw new Error('HTTP configuration source redirected to a non-https URL');
+          }
+        },
+      });
       return typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
     });
   }
@@ -355,6 +375,7 @@ export class ConfigLoader extends EventEmitter {
 
     // Create a safe directory name from the repository URL
     const repoDir = path.join(tempDir, gitCacheDirName(source.repository));
+    await removeLegacyGitCacheDir(tempDir, source.repository);
 
     if (!isValidPath(repoDir)) {
       throw new Error('Invalid repository directory path');
@@ -466,5 +487,6 @@ export {
   isValidBranchName,
   isValidPrivateKeyPath,
   gitCacheDirName,
+  legacyGitCacheDirName,
   stripProtectedRemoteKeys,
 };

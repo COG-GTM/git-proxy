@@ -27,6 +27,7 @@ import {
   isValidBranchName,
   isValidPrivateKeyPath,
   gitCacheDirName,
+  legacyGitCacheDirName,
 } from '../src/config/ConfigLoader';
 import {
   Configuration,
@@ -129,9 +130,10 @@ describe('ConfigLoader', () => {
         },
       });
 
-      expect(axiosStub).toHaveBeenCalledWith('https://config-service/config', {
-        headers: { Authorization: 'Bearer test-token' },
-      });
+      expect(axiosStub).toHaveBeenCalledWith(
+        'https://config-service/config',
+        expect.objectContaining({ headers: { Authorization: 'Bearer test-token' } }),
+      );
     });
   });
 
@@ -836,10 +838,18 @@ describe('ConfigLoader', () => {
         if (fs.existsSync(repoDir)) {
           fs.rmSync(repoDir, { recursive: true });
         }
+        // A checkout cached under the pre-hash name is removed rather than left behind.
+        const legacyDir = path.join(
+          paths.cache,
+          'git-config-cache',
+          legacyGitCacheDirName(source.repository),
+        );
+        fs.mkdirSync(legacyDir, { recursive: true });
 
         await expect(configLoader.loadFromSource(source)).rejects.toThrow(
           /Failed to clone repository/,
         );
+        expect(fs.existsSync(legacyDir)).toBe(false);
       },
     );
 
@@ -1080,6 +1090,25 @@ describe('ConfigLoader remote source hardening', () => {
     expect(applied.configurationSources).toEqual(initial.configurationSources);
   });
 
+  it('refuses redirects from an https source to a non-https URL', async () => {
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: {} });
+    configLoader = new ConfigLoader({});
+
+    await configLoader.loadFromHttp({
+      type: 'http',
+      enabled: true,
+      url: 'https://config-service/c',
+    });
+
+    const { beforeRedirect } = get.mock.calls[0][1] as {
+      beforeRedirect: (options: Record<string, unknown>) => void;
+    };
+    expect(() => beforeRedirect({ protocol: 'http:' })).toThrow(
+      'HTTP configuration source redirected to a non-https URL',
+    );
+    expect(() => beforeRedirect({ protocol: 'https:' })).not.toThrow();
+  });
+
   it('rejects plain http:// configuration URLs before making a request', async () => {
     const get = vi.spyOn(axios, 'get');
     configLoader = new ConfigLoader({});
@@ -1204,6 +1233,17 @@ describe('Validation Helpers', () => {
     });
   });
 
+  describe('legacyGitCacheDirName', () => {
+    it('matches the base64 naming used by earlier versions', () => {
+      const url = 'https://user:tok@example.com/org/config.git';
+      expect(legacyGitCacheDirName(url)).toBe(
+        Buffer.from(url)
+          .toString('base64')
+          .replace(/[^a-zA-Z0-9]/g, '_'),
+      );
+    });
+  });
+
   describe('gitCacheDirName', () => {
     it('never includes credentials from the repository URL', () => {
       const name = gitCacheDirName('https://user:s3cret-token@example.com/org/config.git');
@@ -1287,6 +1327,27 @@ describe('ConfigLoader Error Handling', () => {
         path: tempConfigFile,
       }),
     ).rejects.toThrow(/Invalid configuration format in file/);
+  });
+
+  it('omits the offending value from configuration type errors', async () => {
+    fs.writeFileSync(
+      tempConfigFile,
+      JSON.stringify({
+        configurationSources: {
+          enabled: 'yes',
+          sources: [{ type: 'http', auth: { type: 'bearer', token: 'super-secret-token' } }],
+        },
+      }),
+    );
+
+    configLoader = new ConfigLoader({});
+    const error = await configLoader
+      .loadFromFile({ type: 'file', enabled: true, path: tempConfigFile })
+      .catch((e: Error) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/Invalid configuration format in file/);
+    expect((error as Error).message).not.toContain('super-secret-token');
   });
 
   it('should handle HTTP request errors', async () => {
