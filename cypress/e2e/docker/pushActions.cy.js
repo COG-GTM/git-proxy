@@ -182,21 +182,9 @@ describe('Push Actions (Approve, Reject, Cancel)', () => {
 
       cy.get('[data-testid="push-status"]').should('contain', 'Pending');
 
-      cy.get('[data-testid="attestation-open-btn"]').click();
-      cy.get('[data-testid="attestation-dialog"]').should('be.visible');
+      // the push permissions disable approval for this user
+      cy.get('[data-testid="attestation-open-btn"]').should('be.disabled');
 
-      cy.get('[data-testid="attestation-dialog"]')
-        .find('input[type="checkbox"]')
-        .each(($checkbox) => {
-          cy.wrap($checkbox).check({ force: true });
-        });
-
-      cy.get('[data-testid="attestation-confirm-btn"]').click();
-
-      // TODO: The server correctly returns 403 but the UI (src/ui/services/git-push.ts)
-      // only handles 401 errors in authorisePush/rejectPush. The 403 is silently
-      // ignored and the user is navigated away without feedback. Once the UI properly
-      // handles 403, this test should assert a snackbar error message is shown.
       cy.visit(`/dashboard/push/${this.pushId}`);
       cy.get('[data-testid="push-status"]').should('contain', 'Pending');
     });
@@ -213,10 +201,8 @@ describe('Push Actions (Approve, Reject, Cancel)', () => {
       cy.visit(`/dashboard/push/${this.pushId}`);
 
       cy.get('[data-testid="push-status"]').should('contain', 'Pending');
-      cy.get('[data-testid="push-reject-btn"]').click();
+      cy.get('[data-testid="push-reject-btn"]').should('be.disabled');
 
-      // TODO: Same issue as unauthorized approve — UI ignores 403 from server.
-      // Once fixed, assert snackbar error message is shown.
       cy.visit(`/dashboard/push/${this.pushId}`);
       cy.get('[data-testid="push-status"]').should('contain', 'Pending');
     });
