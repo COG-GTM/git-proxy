@@ -66,7 +66,7 @@ const resolveBootstrapAdminPassword = (): { password: string; generated: boolean
     return { password: generatePassword(), generated: true };
   }
   if (
-    configured.length < BOOTSTRAP_ADMIN_MIN_PASSWORD_LENGTH ||
+    configured.trim().length < BOOTSTRAP_ADMIN_MIN_PASSWORD_LENGTH ||
     isKnownDefaultCredentialAttempt(BOOTSTRAP_ADMIN.username, configured)
   ) {
     throw new Error(

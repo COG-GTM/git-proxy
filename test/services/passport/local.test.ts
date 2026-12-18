@@ -125,7 +125,7 @@ describe('local auth defaults', () => {
     expect(logSpy.mock.calls.flat().join('\n')).not.toContain('operator-chosen-pass');
   });
 
-  it.each(['admin', 'short'])(
+  it.each(['admin', 'short', ' '.repeat(10)])(
     'rejects a weak or published GIT_PROXY_ADMIN_PASSWORD (%s)',
     async (weakPassword) => {
       process.env.NODE_ENV = 'production';
