@@ -86,7 +86,10 @@ function legacyGitCacheDirName(repository: string): string {
 }
 
 async function removeLegacyGitCacheDir(cacheRoot: string, repository: string): Promise<void> {
-  const legacyDir = path.join(cacheRoot, legacyGitCacheDirName(repository));
+  const legacyName = legacyGitCacheDirName(repository);
+  // Names past the usual 255-byte filename limit could never have been created.
+  if (legacyName.length > 255) return;
+  const legacyDir = path.join(cacheRoot, legacyName);
   if (path.dirname(legacyDir) !== cacheRoot) return;
   await fs.promises.rm(legacyDir, { recursive: true, force: true });
 }
@@ -110,8 +113,11 @@ function stripProtectedRemoteKeys(
     : [...ALWAYS_PROTECTED_REMOTE_KEYS, ...CODE_LOADING_REMOTE_KEYS];
   const sanitized: Record<string, unknown> = { ...config };
   for (const key of protectedKeys) {
-    if (Object.prototype.hasOwnProperty.call(sanitized, key)) {
-      delete sanitized[key];
+    if (!Object.prototype.hasOwnProperty.call(sanitized, key)) continue;
+    // The config parser adds omitted optional keys as undefined; only warn on real values.
+    const wasSet = sanitized[key] !== undefined;
+    delete sanitized[key];
+    if (wasSet) {
       console.warn(
         `Ignoring "${key}" from ${sourceType} configuration source: it can only be set in the local configuration`,
       );
@@ -488,5 +494,6 @@ export {
   isValidPrivateKeyPath,
   gitCacheDirName,
   legacyGitCacheDirName,
+  removeLegacyGitCacheDir,
   stripProtectedRemoteKeys,
 };

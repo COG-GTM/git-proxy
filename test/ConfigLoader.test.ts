@@ -28,6 +28,7 @@ import {
   isValidPrivateKeyPath,
   gitCacheDirName,
   legacyGitCacheDirName,
+  removeLegacyGitCacheDir,
 } from '../src/config/ConfigLoader';
 import {
   Configuration,
@@ -37,6 +38,7 @@ import {
   HttpSource,
 } from '../src/config/types';
 import axios from 'axios';
+import os from 'os';
 import { DatabaseType } from '../src/config/generated/config';
 
 const execFileAsync = promisify(execFile);
@@ -1048,6 +1050,19 @@ describe('ConfigLoader remote source hardening', () => {
     },
   };
 
+  it('does not warn when a loaded source omits the protected keys', async () => {
+    fs.writeFileSync(remoteConfigFile, JSON.stringify({ proxyUrl: 'https://remote.example.com' }));
+    const warn = vi.spyOn(console, 'warn');
+    configLoader = new ConfigLoader(localConfig());
+    const changed = vi.fn();
+    configLoader.on('configurationChanged', changed);
+
+    await configLoader.reloadConfiguration();
+
+    expect(changed).toHaveBeenCalledOnce();
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('Ignoring "'));
+  });
+
   it.each([true, false])(
     'ignores configurationSources, plugins and eventHandlers from a loaded source (merge=%s)',
     async (merge) => {
@@ -1244,6 +1259,36 @@ describe('Validation Helpers', () => {
     });
   });
 
+  describe('removeLegacyGitCacheDir', () => {
+    let cacheRoot: string;
+    beforeEach(() => {
+      cacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gitproxy-legacy-cache-'));
+    });
+    afterEach(() => {
+      fs.rmSync(cacheRoot, { recursive: true, force: true });
+    });
+
+    it('removes a checkout cached under the legacy name', async () => {
+      const repo = 'https://user:tok@example.com/org/config.git';
+      const legacyDir = path.join(cacheRoot, legacyGitCacheDirName(repo));
+      fs.mkdirSync(legacyDir);
+
+      await removeLegacyGitCacheDir(cacheRoot, repo);
+
+      expect(fs.existsSync(legacyDir)).toBe(false);
+    });
+
+    it('skips names past the filename limit instead of failing', async () => {
+      const longRepo = `https://example.com/${'a'.repeat(240)}.git`;
+      expect(legacyGitCacheDirName(longRepo).length).toBeGreaterThan(255);
+      const rm = vi.spyOn(fs.promises, 'rm');
+
+      await expect(removeLegacyGitCacheDir(cacheRoot, longRepo)).resolves.toBeUndefined();
+      expect(rm).not.toHaveBeenCalled();
+      rm.mockRestore();
+    });
+  });
+
   describe('gitCacheDirName', () => {
     it('never includes credentials from the repository URL', () => {
       const name = gitCacheDirName('https://user:s3cret-token@example.com/org/config.git');
@@ -1327,6 +1372,20 @@ describe('ConfigLoader Error Handling', () => {
         path: tempConfigFile,
       }),
     ).rejects.toThrow(/Invalid configuration format in file/);
+  });
+
+  it('does not quote the input in JSON syntax errors', async () => {
+    fs.writeFileSync(tempConfigFile, '{"token": "super-secret-token" oops}');
+
+    configLoader = new ConfigLoader({});
+    const error = await configLoader
+      .loadFromFile({ type: 'file', enabled: true, path: tempConfigFile })
+      .catch((e: Error) => e);
+
+    expect((error as Error).message).toMatch(
+      /^Invalid configuration format in file: .*: invalid JSON$/,
+    );
+    expect((error as Error).message).not.toContain('super-secret-token');
   });
 
   it('omits the offending value from configuration type errors', async () => {

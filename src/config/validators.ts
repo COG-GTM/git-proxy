@@ -184,7 +184,11 @@ function parseGitProxyConfig(raw: string, context: string): GitProxyConfig {
   } catch (error: unknown) {
     // Type errors echo the offending value, which can hold source tokens or passwords,
     // so neither the raw message nor the original error (as cause) is passed on.
-    const reason = getErrorMessage(error).replace(/ but got [\s\S]*$/, '');
+    // JSON syntax errors quote an excerpt of the input, so report them generically.
+    const reason =
+      error instanceof SyntaxError
+        ? 'invalid JSON'
+        : getErrorMessage(error).replace(/ but got [\s\S]*$/, '');
     // eslint-disable-next-line preserve-caught-error
     throw new Error(`Invalid configuration format in ${context}: ${reason}`);
   }
