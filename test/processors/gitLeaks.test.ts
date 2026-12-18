@@ -175,7 +175,9 @@ describe('gitleaks', () => {
       const [command, args, opts] = vi.mocked(spawn).mock.calls[0];
 
       expect(command).toBe('gitleaks');
-      expect(args).toContain('--log-opts=--full-history def456 --not --remotes --tags');
+      expect(args).toContain(
+        '--log-opts=--full-history --diff-merges=first-parent def456 --not --remotes --tags',
+      );
       expect((args as string[]).some((arg) => arg.includes('--first-parent'))).toBe(false);
       expect((args as string[]).some((arg) => arg.includes("'"))).toBe(false);
       expect((opts as { shell?: boolean })?.shell).not.toBe(true);

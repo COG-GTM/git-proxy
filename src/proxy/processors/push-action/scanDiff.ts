@@ -167,10 +167,9 @@ const collectMatches = (parsedDiff: File[], combinedMatches: CombinedMatch[]): M
 };
 
 /**
- * The patch each pushed commit introduces. A merge commit is shown as its
- * remerge diff: only what the merge itself changed relative to an automatic
- * merge of its parents, so content hidden in a conflict resolution is scanned
- * without rescanning everything the merged branches already contained.
+ * The patch each pushed commit introduces. A merge commit (including an
+ * octopus merge) is shown as its diff against its first parent, so content
+ * added by a conflict resolution is scanned along with the merged changes.
  * @param {Action} action The push, with pushedCommits derived from the repository
  * @return {Promise<string>} Concatenated patches, or '' when there are no commits
  */
@@ -189,7 +188,7 @@ const getCommitPatches = async (action: Action): Promise<string> => {
       '--stdin',
       '--format=',
       '--patch',
-      '--diff-merges=remerge',
+      '--diff-merges=first-parent',
       '--no-color',
       '--no-ext-diff',
       '--no-textconv',

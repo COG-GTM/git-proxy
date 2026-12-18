@@ -177,9 +177,10 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
       '--redact', // avoid printing the contents
       '--verbose',
       'git',
-      // every commit the push introduces, including merged side branches: the
-      // same range getPushedCommits derived the pushed commit list from
-      `--log-opts=--full-history ${pushedRevisionArgs(action).join(' ')}`,
+      // every commit the push introduces, including merged side branches (the
+      // range getPushedCommits derived the pushed commits from); merges are
+      // shown against their first parent so conflict resolutions are scanned
+      `--log-opts=--full-history --diff-merges=first-parent ${pushedRevisionArgs(action).join(' ')}`,
     ].filter((v) => typeof v === 'string');
     const gitleaks = await runCommand(workingDir, 'gitleaks', gitleaksArgs);
 
