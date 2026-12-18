@@ -26,14 +26,25 @@ type PushReviewState = Pick<
  * decision (approval, rejection, cancellation, auto-rejection) or error has been
  * recorded on it. Review decisions are only ever applied to pending pushes.
  */
-export const isPushPending = (push: Partial<PushReviewState> | null | undefined): boolean =>
+export interface PendingOptions {
+  /**
+   * The system recording the rejection a pre-receive hook decided on: the push
+   * carries `autoRejected` and is otherwise still awaiting its decision.
+   */
+  automatedRejection?: boolean;
+}
+
+export const isPushPending = (
+  push: Partial<PushReviewState> | null | undefined,
+  { automatedRejection = false }: PendingOptions = {},
+): boolean =>
   !!push &&
   push.blocked === true &&
   push.authorised !== true &&
   push.rejected !== true &&
   push.canceled !== true &&
   push.error !== true &&
-  push.autoRejected !== true;
+  (automatedRejection ? push.autoRejected === true : push.autoRejected !== true);
 
 /** Query matching the same records as {@link isPushPending}, for NeDB and MongoDB filters. */
 export const PENDING_PUSH_FILTER = {
@@ -44,6 +55,12 @@ export const PENDING_PUSH_FILTER = {
   error: { $ne: true },
   autoRejected: { $ne: true },
 } as const;
+
+/** Query matching the same records as {@link isPushPending} with the given options. */
+export const pendingPushFilter = ({ automatedRejection = false }: PendingOptions = {}) => ({
+  ...PENDING_PUSH_FILTER,
+  autoRejected: automatedRejection ? true : { $ne: true },
+});
 
 /** Thrown by a sink when a review decision targets a push that is no longer pending. */
 export class PushNotPendingError extends Error {

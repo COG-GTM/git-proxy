@@ -28,7 +28,12 @@ import { compactPush, restorePush } from '../pushStorage';
 import { PushQuery } from '../types';
 import { CompletedAttestation, Rejection } from '../../proxy/processors/types';
 import { buildUserProfilePushFilter } from '../userProfilePushQuery';
-import { isPushPending, PENDING_PUSH_FILTER, PushNotPendingError } from '../pushState';
+import {
+  isPushPending,
+  pendingPushFilter,
+  PendingOptions,
+  PushNotPendingError,
+} from '../pushState';
 
 const collectionName = 'pushes';
 
@@ -121,12 +126,16 @@ export const writeAudit = async (action: Action): Promise<void> => {
  * applies the change in a single atomic document update: of two concurrent
  * decisions on the same push, only the first can match.
  */
-const decidePendingPush = async (id: string, mutate: (action: Action) => void): Promise<void> => {
+const decidePendingPush = async (
+  id: string,
+  mutate: (action: Action) => void,
+  options?: PendingOptions,
+): Promise<void> => {
   const action = await getPush(id);
   if (!action) {
     throw new Error(`push ${id} not found`);
   }
-  if (!isPushPending(action)) {
+  if (!isPushPending(action, options)) {
     throw new PushNotPendingError(id);
   }
   mutate(action);
@@ -134,7 +143,7 @@ const decidePendingPush = async (id: string, mutate: (action: Action) => void): 
   const { update } = buildAuditUpdate(action);
   const { pushes: collection } = await activityCollections();
   const result = await collection.updateOne(
-    { id, '_activity.deleted': { $ne: true }, ...PENDING_PUSH_FILTER },
+    { id, '_activity.deleted': { $ne: true }, ...pendingPushFilter(options) },
     update,
     { upsert: false },
   );
@@ -157,12 +166,16 @@ export const authorise = async (
 };
 
 export const reject = async (id: string, rejection: Rejection): Promise<{ message: string }> => {
-  await decidePendingPush(id, (action) => {
-    action.authorised = false;
-    action.canceled = false;
-    action.rejected = true;
-    action.rejection = rejection;
-  });
+  await decidePendingPush(
+    id,
+    (action) => {
+      action.authorised = false;
+      action.canceled = false;
+      action.rejected = true;
+      action.rejection = rejection;
+    },
+    { automatedRejection: rejection?.automated === true },
+  );
   return { message: `reject ${id}` };
 };
 

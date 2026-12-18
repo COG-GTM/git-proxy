@@ -30,7 +30,7 @@ import {
 import { CompletedAttestation, Rejection } from '../../proxy/processors/types';
 import { handleErrorAndLog } from '../../utils/errors';
 import { buildUserProfilePushFilter } from '../userProfilePushQuery';
-import { isPushPending, PushNotPendingError } from '../pushState';
+import { isPushPending, PendingOptions, PushNotPendingError } from '../pushState';
 
 const COMPACTION_INTERVAL = 1000 * 60 * 60 * 24; // once per day
 
@@ -204,13 +204,17 @@ const withDecisionLock = async <T>(id: string, fn: () => Promise<T>): Promise<T>
   }
 };
 
-const decidePendingPush = (id: string, mutate: (action: Action) => void): Promise<void> =>
+const decidePendingPush = (
+  id: string,
+  mutate: (action: Action) => void,
+  options?: PendingOptions,
+): Promise<void> =>
   withDecisionLock(id, async () => {
     const action = await getPush(id);
     if (!action) {
       throw new Error(`push ${id} not found`);
     }
-    if (!isPushPending(action)) {
+    if (!isPushPending(action, options)) {
       throw new PushNotPendingError(id);
     }
     mutate(action);
@@ -231,12 +235,16 @@ export const authorise = async (
 };
 
 export const reject = async (id: string, rejection: Rejection): Promise<{ message: string }> => {
-  await decidePendingPush(id, (action) => {
-    action.authorised = false;
-    action.canceled = false;
-    action.rejected = true;
-    action.rejection = rejection;
-  });
+  await decidePendingPush(
+    id,
+    (action) => {
+      action.authorised = false;
+      action.canceled = false;
+      action.rejected = true;
+      action.rejection = rejection;
+    },
+    { automatedRejection: rejection?.automated === true },
+  );
   return { message: `reject ${id}` };
 };
 

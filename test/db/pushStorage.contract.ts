@@ -272,6 +272,31 @@ export const definePushStorageContract = (
       },
     );
 
+    it('records the system rejection of an auto-rejected push exactly once', async () => {
+      const action = makePush();
+      action.autoRejected = true;
+      await sink.writeAudit(action);
+      const automated = { ...rejection, automated: true };
+
+      await sink.reject(action.id, automated);
+
+      const detail = await sink.getPush(action.id);
+      expect(detail?.rejected).toBe(true);
+      expect(detail?.autoRejected).toBe(true);
+      expect(detail?.rejection).toEqual(JSON.parse(JSON.stringify(automated)));
+      await expect(sink.reject(action.id, automated)).rejects.toBeInstanceOf(PushNotPendingError);
+    });
+
+    it('refuses a system rejection of a push no hook rejected', async () => {
+      await sink.writeAudit(makePush());
+      const before = await sink.getPush(ids[0]);
+
+      await expect(sink.reject(ids[0], { ...rejection, automated: true })).rejects.toBeInstanceOf(
+        PushNotPendingError,
+      );
+      expect(await sink.getPush(ids[0])).toEqual(before);
+    });
+
     it('applies exactly one of several concurrent review decisions', async () => {
       await sink.writeAudit(makePush());
       const results = await Promise.allSettled([
