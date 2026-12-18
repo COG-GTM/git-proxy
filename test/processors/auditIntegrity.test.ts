@@ -23,6 +23,7 @@ import { exec as parsePush } from '../../src/proxy/processors/pre-processor/pars
 import { exec as resolveUserFromToken } from '../../src/proxy/processors/push-action/resolveUserFromToken';
 import { exec as audit } from '../../src/proxy/processors/post-processor/audit';
 import { Action, RequestType } from '../../src/proxy/actions';
+import { attemptAutoApproval, attemptAutoRejection } from '../../src/proxy/actions/autoActions';
 import { FLUSH_PACKET, PACK_SIGNATURE } from '../../src/proxy/constants';
 
 const REPO_URL = 'https://github.com/finos/audit-integrity.git';
@@ -74,7 +75,10 @@ const receivePackBody = (message: string): Buffer => {
 };
 
 /** Runs the identity and audit stages of the push chain the way chain.ts does. */
-const runChain = async (req: Partial<Request>): Promise<Action> => {
+const runChain = async (
+  req: Partial<Request>,
+  decision: { autoApproved?: boolean; autoRejected?: boolean } = {},
+): Promise<Action> => {
   let action = new Action('pending', RequestType.PUSH, 'POST', Date.now(), REPO_URL);
   try {
     action = await parsePush(req as Request, action);
@@ -82,9 +86,15 @@ const runChain = async (req: Partial<Request>): Promise<Action> => {
     if (!action.error) {
       action.blocked = true;
       action.blockedMessage = 'awaiting review';
+      Object.assign(action, decision);
     }
   } finally {
     action = await audit(req as Request, action);
+    if (action.autoApproved && !action.error) {
+      await attemptAutoApproval(action);
+    } else if (action.autoRejected) {
+      await attemptAutoRejection(action);
+    }
   }
   return action;
 };
@@ -99,12 +109,18 @@ describe('audit integrity of chain runs', () => {
     }
   });
 
-  const verifiedPush = async (username: string) =>
-    runChain({
-      body: receivePackBody('legitimate change'),
-      headers: {},
-      user: { username, email: `${username}@example.com` },
-    } as Partial<Request>);
+  const verifiedPush = async (
+    username: string,
+    decision: { autoApproved?: boolean; autoRejected?: boolean } = {},
+  ) =>
+    runChain(
+      {
+        body: receivePackBody('legitimate change'),
+        headers: {},
+        user: { username, email: `${username}@example.com` },
+      } as Partial<Request>,
+      decision,
+    );
 
   it('records a verified push under its push ID with commit data (success path)', async () => {
     const action = await verifiedPush('alice');
@@ -145,6 +161,29 @@ describe('audit integrity of chain runs', () => {
     const attempts = await attemptsFor(legit.id);
     expect(attempts).toHaveLength(1);
     expect(attempts[0]).toMatchObject({ attemptReason: 'protected-record', user: 'bob' });
+  });
+
+  it('rejects the diverted push and keeps automatic decisions off the protected record', async () => {
+    const legit = await verifiedPush('alice');
+
+    const approvedByHook = await verifiedPush('bob', { autoApproved: true });
+    expect(approvedByHook.error).toBe(true);
+    expect(approvedByHook.autoApproved).toBe(false);
+    expect(approvedByHook.errorMessage).toContain('another pusher');
+    const rejectedByHook = await verifiedPush('bob', { autoRejected: true });
+    expect(rejectedByHook.autoRejected).toBe(false);
+
+    const stored = await db.getPush(legit.id);
+    expect(stored).toMatchObject({ user: 'alice', blocked: true });
+    expect(stored?.authorised).toBeFalsy();
+    expect(stored?.rejected).toBeFalsy();
+    expect(stored?.attestation).toBeFalsy();
+  });
+
+  it('still auto-approves a verified push stored under its own push ID', async () => {
+    const action = await verifiedPush('alice', { autoApproved: true });
+    expect(action.error).toBe(false);
+    expect((await db.getPush(action.id))?.attestation?.automated).toBe(true);
   });
 
   it('stores a large unauthenticated push as a small attempt record without commit data (audit path)', async () => {

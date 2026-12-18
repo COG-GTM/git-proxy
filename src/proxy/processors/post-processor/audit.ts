@@ -23,7 +23,17 @@ import { Action, RequestType } from '../../actions';
 // recordChainAudit decides whether it is stored under its push ID or as an attempt record.
 const exec = async (_req: Request, action: Action) => {
   if (action.type !== RequestType.PULL) {
-    await recordChainAudit(action);
+    const record = await recordChainAudit(action);
+    if (record !== action) {
+      // The push ID holds no record of this run (or another pusher's), so automatic
+      // decisions, which act on the push ID, must not run for it.
+      action.autoApproved = false;
+      action.autoRejected = false;
+      if (record.attemptReason === 'protected-record' && !action.error) {
+        action.error = true;
+        action.errorMessage = record.errorMessage;
+      }
+    }
   }
 
   return action;
