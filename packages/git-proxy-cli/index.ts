@@ -108,7 +108,8 @@ async function getGitPushes(filters: Partial<PushQuery>) {
 
   try {
     const cookies = JSON.parse(fs.readFileSync(GIT_PROXY_COOKIE_FILE, 'utf8'));
-    // The list endpoint is paginated; read pages until one comes back short.
+    // The list endpoint is paginated and may cap the page below the requested size
+    // (limits.pushListMaxPageSize), so read pages until one comes back empty.
     const data: Action[] = [];
     for (let skip = 0; ;) {
       const { data: page } = await axios.get<Action[]>(`${baseUrl}/api/v1/push/`, {
@@ -116,7 +117,7 @@ async function getGitPushes(filters: Partial<PushQuery>) {
         params: { ...filters, limit: PUSH_LIST_PAGE_SIZE, skip },
       });
       data.push(...page);
-      if (page.length === 0 || page.length < PUSH_LIST_PAGE_SIZE) break;
+      if (page.length === 0) break;
       skip += page.length;
     }
 
