@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as pushes from '../../../src/db/file/pushes';
 import { pushCommitSummary } from '../../../src/db/migrations/pushCommitSummary';
 import { Action, RequestType } from '../../../src/proxy/actions';
@@ -61,5 +61,26 @@ describe('pushCommitSummary migration', () => {
     expect(detail?.commitData).toHaveLength(2);
     expect(detail?.authorised).toBe(true);
     expect(await pushes.db.countAsync({ id: IDS[0] })).toBe(1);
+  });
+
+  it('skips a record that cannot be rewritten instead of failing startup', async () => {
+    const rows = [{ id: 'a' }, { id: 'b' }] as Action[];
+    const written: string[] = [];
+    const sink = {
+      getPushes: async (_q: unknown, page?: { skip?: number }) => (page?.skip ? [] : rows),
+      getPush: async (id: string) => ({ ...new Action(id, RequestType.PUSH, 'POST', 1, 'u') }),
+      writeAudit: async (push: Action) => {
+        if (push.id === 'a') throw new Error('document too large');
+        written.push(push.id);
+      },
+    } as unknown as Sink;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(pushCommitSummary.up(sink)).resolves.toBeUndefined();
+      expect(written).toEqual(['b']);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('skipped a'));
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

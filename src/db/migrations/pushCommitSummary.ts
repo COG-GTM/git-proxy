@@ -15,6 +15,7 @@
  */
 
 import type { Migration } from './index';
+import { getErrorMessage } from '../../utils/errors';
 
 const PAGE_SIZE = 500;
 
@@ -22,7 +23,8 @@ const PAGE_SIZE = 500;
  * List queries return `commitSummary` instead of `commitData`. Pushes stored before that
  * change have no summary, so this rewrites each one through `writeAudit`, which derives it
  * from the stored `commitData`. Nothing else on the record changes and records that already
- * carry a summary are skipped, so the migration is safe to re-run.
+ * carry a summary are skipped, so the migration is safe to re-run. A record that cannot be
+ * rewritten is logged and skipped.
  */
 export const pushCommitSummary: Migration = {
   id: '20261218-push-commit-summary',
@@ -32,10 +34,16 @@ export const pushCommitSummary: Migration = {
       const page = await sink.getPushes({}, { limit: PAGE_SIZE, skip });
       for (const summary of page) {
         if (summary.commitSummary) continue;
-        const push = await sink.getPush(summary.id);
-        if (!push) continue;
-        delete (push as typeof push & { _id?: unknown })._id;
-        await sink.writeAudit(push);
+        try {
+          const push = await sink.getPush(summary.id);
+          if (!push) continue;
+          delete (push as typeof push & { _id?: unknown })._id;
+          await sink.writeAudit(push);
+        } catch (error: unknown) {
+          // The summary is optional display data; one record that cannot take it must not
+          // block startup. The dashboard falls back to no commit metadata for that row.
+          console.warn(`pushCommitSummary: skipped ${summary.id}: ${getErrorMessage(error)}`);
+        }
       }
       if (page.length < PAGE_SIZE) break;
     }
