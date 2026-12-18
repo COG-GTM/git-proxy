@@ -82,13 +82,8 @@ router.post('/:id/reject', async (req: Request<{ id: string }>, res: Response) =
   }
 
   // Get the push request
-  const push = await getValidPushOrRespond(id, res);
+  const push = await getValidPushOrRespond(id, res, 'rejected');
   if (!push) return;
-
-  if (push.attemptOf) {
-    res.status(409).send({ message: attemptDecisionMessage('rejected') });
-    return;
-  }
 
   if (await isOwnPush(push, username)) {
     res.status(403).send({
@@ -156,19 +151,12 @@ router.post(
 
     const { username } = req.user as { username: string };
 
-    const push = await getValidPushOrRespond(id, res);
+    const push = await getValidPushOrRespond(id, res, 'approved');
     if (!push) return;
 
     // A record written before pusher identity was verified carries whatever the
     // pushed objects said. The four-eyes check cannot be applied to it, so it
     // cannot be approved; a fresh push creates a verified record in its place.
-    // Attempt records hold no commits or diff to review and stand in for a push ID they
-    // were deliberately kept away from; approving one would bypass that protection.
-    if (push.attemptOf) {
-      res.status(409).send({ message: attemptDecisionMessage('approved') });
-      return;
-    }
-
     if (!push.pusherVerified) {
       res.status(409).send({
         message:
@@ -249,17 +237,24 @@ router.post('/:id/cancel', async (req: Request<{ id: string }>, res: Response) =
   }
 });
 
-// Attempt records stand in for a push ID they were kept away from; no decision applies to them.
+// Attempt records hold no commits to review and stand in for a push ID they were kept away
+// from; no decision applies to them.
 function attemptDecisionMessage(decision: 'approved' | 'rejected' | 'canceled'): string {
   return `This is a recorded push attempt, not a push awaiting review, and cannot be ${decision}.`;
 }
 
-async function getValidPushOrRespond(id: string, res: Response) {
+async function getValidPushOrRespond(id: string, res: Response, decision: 'approved' | 'rejected') {
   console.log('getValidPushOrRespond', { id });
   const push = await db.getPush(id);
 
   if (!push) {
     res.status(404).send({ message: `Push request not found` });
+    return null;
+  }
+
+  // Checked before the pusher: unverified attempt records carry no user.
+  if (push.attemptOf) {
+    res.status(409).send({ message: attemptDecisionMessage(decision) });
     return null;
   }
 

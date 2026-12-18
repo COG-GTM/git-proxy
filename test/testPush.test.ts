@@ -590,6 +590,47 @@ describe('Push API', () => {
     }
   });
 
+  it('should answer 409 for an unverified attempt record, which has no pusher', async () => {
+    const attempt = {
+      ...TEST_PUSH,
+      id: `attempt-unverified-${TEST_PUSH.id}`,
+      user: undefined,
+      userEmail: undefined,
+      pusherVerified: false,
+      attemptOf: TEST_PUSH.id,
+      attemptReason: 'unverified-pusher',
+    } as unknown as Action;
+    await db.writeAudit(attempt);
+    try {
+      await loginAsApprover();
+      const rejected = await request(app)
+        .post(`/api/v1/push/${attempt.id}/reject`)
+        .set('Cookie', `${cookie}`)
+        .send({ reason: 'not wanted' });
+      expect(rejected.status).toBe(409);
+      const approved = await request(app)
+        .post(`/api/v1/push/${attempt.id}/authorise`)
+        .set('Cookie', `${cookie}`)
+        .send({
+          params: {
+            attestation: [
+              {
+                label: 'I am happy for this to be pushed to the upstream repository',
+                tooltip: {
+                  text: 'Are you happy for this contribution to be pushed upstream?',
+                  links: [],
+                },
+                checked: true,
+              },
+            ],
+          },
+        });
+      expect(approved.status).toBe(409);
+    } finally {
+      await db.deletePush(attempt.id);
+    }
+  });
+
   it('should NOT allow rejecting or canceling a recorded push attempt', async () => {
     const attempt = {
       ...TEST_PUSH,
