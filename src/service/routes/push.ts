@@ -235,6 +235,12 @@ router.post('/:id/cancel', async (req: Request<{ id: string }>, res: Response) =
     console.log(`User ${username} canceled push request for ${id}`);
     res.send(result);
   } else {
+    // a decision recorded since the check above is a conflict, not a permission failure
+    const latest = await db.getPush(id);
+    if (!latest || !isPendingOrRespond(latest, res)) {
+      if (!latest) res.status(404).send({ message: `Push request not found` });
+      return;
+    }
     console.log(`User ${username} not authorised to cancel push request for ${id}`);
     res.status(403).send({
       message: `User ${username} not authorised to cancel push requests on this project`,

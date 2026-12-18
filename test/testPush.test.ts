@@ -559,6 +559,21 @@ describe('Push API', () => {
     expect((await db.getPush(TEST_PUSH.id))?.canceled).toBe(true);
   });
 
+  it('should return 409 when the push is decided while cancel permission is checked', async () => {
+    await db.writeAudit(TEST_PUSH);
+    await loginAsCommitter();
+    const canUserCancelPush = db.canUserCancelPush;
+    vi.spyOn(db, 'canUserCancelPush').mockImplementationOnce(async (id, user) => {
+      const allowed = await canUserCancelPush(id, user);
+      await db.cancel(id);
+      return !allowed;
+    });
+    const res = await request(app)
+      .post(`/api/v1/push/${TEST_PUSH.id}/cancel`)
+      .set('Cookie', `${cookie}`);
+    expect(res.status).toBe(409);
+  });
+
   it('should not allow another contributor to cancel a push, even with push permission', async () => {
     await db.addUserCanPush(testRepo._id!, TEST_USERNAME_1);
     try {
