@@ -259,7 +259,7 @@ Plugins accept options (`PushPluginOptions` and `PullPluginOptions` to fine-grai
 
 Action chains are divided into phases. In each phase of the chain, certain conditions will be guaranteed and certain attributes will be available.
 
-For example, branch pushes include an `AFTER_PERMISSIONS` phase, which guarantees that the repository is in the authorised list before running the plugin. By default, plugins are set to `phase: AFTER_PERMISSIONS`, which tells GitProxy to execute the plugin *immediately after* we've finished checking that the repository can actually be pushed to.
+For example, branch pushes include an `AFTER_PERMISSIONS` phase, which guarantees that the repository is in the authorised list before running the plugin. By default, plugins are set to `phase: AFTER_PERMISSIONS`, which tells GitProxy to execute the plugin _immediately after_ we've finished checking that the repository can actually be pushed to.
 
 #### Push chain phases
 
@@ -267,7 +267,7 @@ Currently, there are 4 different `PushPhase`s to run your plugins. Note that the
 
 - `AFTER_PERMISSIONS`: The push is guaranteed to be in the authorised list, and identity of the user pushing is also present. The following `Action` attributes will be populated: `action.user`, `action.userEmail`, `action.commitData`, etc.
 - `AFTER_CHECKOUT`: Commit messages, author emails and the user's push permission have finished validating. The actual remote is already pulled but the diff hasn't been processed. The following `Action` attributes will be populated: `action.newIdxFiles`.
-- `AFTER_DIFF`: The push will now contain the diff data, accessible via `action.diff` (obtained from `getDiff`). Note that tag pushes do not contain any diff, thus the `AFTER_DIFF` `PushPhase` would be invalid for tag pushes.
+- `AFTER_DIFF`: The push will now contain the diff data, accessible via `action.diff` (obtained from `getDiff`). Note that the tag chain has no `AFTER_DIFF` phase, thus the `AFTER_DIFF` `PushPhase` would be invalid for tag pushes.
 - `BEFORE_APPROVAL`: The push has gone through the remaining checks (GitLeaks, built-in diff scanning) in the chain, and is about to request approval.
 
 Depending on what your plugin does, you'll want to pick a phase where the data you need is available. A custom diff scanning plugin must be set to `AFTER_DIFF` or `BEFORE_APPROVAL`, otherwise it will not have the `action.diff` readily available.
@@ -277,7 +277,7 @@ Depending on what your plugin does, you'll want to pick a phase where the data y
 The pull chain currently executes `checkRepoInAuthorisedList` followed by two `PullPhase`s:
 
 - `AFTER_AUTHORISATION`: The repository is guaranteed to be in the `authorisedList`. By default, plugins run in this phase. This is because it's unsafe to run plugins before validating that the repository can actually be pulled from.
-- `AFTER_CHECKOUT`: Runs right after `AFTER_AUTHORISATION`. Core GitProxy does not parse pulls or fetch their data, so this phase is meant to be used *after* a plugin such as [`extractPullData`](#scanning-pulls) has checked out the repo and populated the pull data. It's meant for policy plugins that inspect the content of commits being fetched.
+- `AFTER_CHECKOUT`: Runs right after `AFTER_AUTHORISATION`. Core GitProxy does not parse pulls or fetch their data, so this phase is meant to be used _after_ a plugin such as [`extractPullData`](#scanning-pulls) has checked out the repo and populated the pull data. It's meant for policy plugins that inspect the content of commits being fetched.
 
 #### Scanning pulls
 
@@ -302,7 +302,7 @@ If you look at the plugin code, you'll notice that they don't import each other.
 ##### Data provided by `extractPullData`
 
 - `action.pullData`: The parsed upload-pack request object which includes: `command`, `wants`, `haves`, `wantRefs`, `refPrefixes`, `shallow`, `capabilities`, etc. `action.actionType` is set to `fetch` or `ls-refs`.
-- `action.proxyGitPath`: A *temporary* bare repository containing a shallow, blobless fetch of the wanted commits (`pullData.fetchedWants`). It gets deleted once the chain has finished.
+- `action.proxyGitPath`: A _temporary_ bare repository containing a shallow, blobless fetch of the wanted commits (`pullData.fetchedWants`). It gets deleted once the chain has finished.
 - `pullData.base` / `action.commitFrom` and `action.commitTo`: The pull's diff range. The base is the first of the client's `haves` that exists upstream (all zeros if none, meaning a full-tree scan). `commitTo` is the first want.
 - `pullData.wantedRefs`, `action.branch` and `action.tags`: The ref names the wanted commits resolve to.
 
@@ -316,7 +316,7 @@ Set `phase: PullPhase.AFTER_CHECKOUT`, then:
 - If `action.proxyGitPath` isn't set, there is nothing to inspect. This could happen with an `ls-refs` request, or `pullData.repeatedRound` when the same commits were alreadry accepted.
 - Otherwise, run `git` against `action.proxyGitPath`. Blobs are fetched from the upstream repository on demand.
 
-The sample `pullSecretScanner` provided follows these rules. It scans the content based on the `pullData.fetchedWants` and blocks the fetch if a secret is found or git fails. Note how it scans the *net* diff rather than each commit.
+The sample `pullSecretScanner` provided follows these rules. It scans the content based on the `pullData.fetchedWants` and blocks the fetch if a secret is found or git fails. Note how it scans the _net_ diff rather than each commit.
 
 ### `isCollectible`
 
@@ -359,8 +359,8 @@ remote: Running CustomSecretScanner...       <- displayName shown
 remote: Scanning for secrets...
 remote: Scanning diff contents...
 remote: Requesting approval...
-remote: 
-remote: 
-remote: 
+remote:
+remote:
+remote:
 remote: GitProxy has received your push ✅
 ```
