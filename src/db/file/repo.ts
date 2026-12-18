@@ -19,6 +19,7 @@ import _ from 'lodash';
 
 import { Repo, RepoQuery } from '../types';
 import { toClass } from '../helper';
+import { pickRepoFilter } from '../queryFilter';
 import { handleErrorAndLog } from '../../utils/errors';
 
 const COMPACTION_INTERVAL = 1000 * 60 * 60 * 24; // once per day
@@ -43,11 +44,9 @@ db.ensureIndex({ fieldName: 'name', unique: false });
 db.setAutocompactionInterval(COMPACTION_INTERVAL);
 
 export const getRepos = async (query: Partial<RepoQuery> = {}): Promise<Repo[]> => {
-  if (query?.name) {
-    query.name = query.name.toLowerCase();
-  }
+  const filter = pickRepoFilter(query);
   return new Promise<Repo[]>((resolve, reject) => {
-    db.find(query, (err: Error, docs: Repo[]) => {
+    db.find(filter, (err: Error, docs: Repo[]) => {
       // ignore for code coverage as neDB rarely returns errors even for an invalid query
       /* istanbul ignore if */
       if (err) {

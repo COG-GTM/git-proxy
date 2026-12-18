@@ -146,6 +146,61 @@ describe('ActiveDirectory auth method', () => {
     expect(dbStub.updateUser).toHaveBeenCalledOnce();
   });
 
+  it('should log only the username, not the AD profile', async () => {
+    const log = vi.spyOn(console, 'log');
+    const mockProfile = {
+      _json: {
+        sAMAccountName: 'Log-User',
+        mail: 'log-user-mail@test.com',
+        userPrincipalName: 'log-user-upn@test.com',
+        title: 'Secret Title',
+        telephoneNumber: '+44 1234 567890',
+      },
+      displayName: 'Log User Display',
+    };
+    ldapStub.isUserInAdGroup.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await strategyCallback(mockReq, mockProfile as ADProfile, mockAd, vi.fn());
+
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).toContain('log-user');
+    for (const value of [
+      'log-user-mail@test.com',
+      'log-user-upn@test.com',
+      'Secret Title',
+      '+44 1234 567890',
+      'Log User Display',
+      '_json',
+    ]) {
+      expect(logged).not.toContain(value);
+    }
+    log.mockRestore();
+  });
+
+  it('should log only the username when the user group check rejects the login', async () => {
+    const log = vi.spyOn(console, 'log');
+    const mockProfile = {
+      _json: {
+        sAMAccountName: 'rejected-user',
+        mail: 'rejected-mail@test.com',
+        userPrincipalName: 'rejected-upn@test.com',
+        title: 'Rejected',
+      },
+      displayName: 'Rejected User',
+    };
+    ldapStub.isUserInAdGroup.mockResolvedValueOnce(false);
+    const done = vi.fn();
+
+    await strategyCallback(mockReq, mockProfile as ADProfile, mockAd, done);
+
+    expect(done.mock.calls[0][1]).toBeNull();
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).toContain('rejected-user');
+    expect(logged).not.toContain('rejected-mail@test.com');
+    expect(logged).not.toContain('rejected-upn@test.com');
+    log.mockRestore();
+  });
+
   it('should fail if user is not in user group', async () => {
     const mockProfile = {
       _json: {

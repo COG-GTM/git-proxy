@@ -52,7 +52,12 @@ export interface GitProxyConfig {
    * message content and diff content
    */
   commitConfig?: CommitConfig;
-  configurationSources?: any;
+  /**
+   * Dynamic configuration loading from file, HTTP or Git sources. Only the local startup
+   * configuration may define configurationSources: the key is always ignored when it appears
+   * in a loaded source.
+   */
+  configurationSources?: ConfigurationSources;
   /**
    * Customisable e-mail address to share in proxy responses and warnings
    */
@@ -569,6 +574,30 @@ export interface MessageBlock {
    * Block commits where the commit message matches any of the given regular expressions
    */
   patterns?: string[];
+}
+
+/**
+ * Dynamic configuration loading from file, HTTP or Git sources. Only the local startup
+ * configuration may define configurationSources: the key is always ignored when it appears
+ * in a loaded source.
+ */
+export interface ConfigurationSources {
+  /**
+   * Allow loaded configuration sources to set `plugins` and `eventHandlers`, which load and
+   * run code in the GitProxy process. When false (the default), those keys are ignored in
+   * loaded sources and only the local startup configuration can set them.
+   */
+  allowRemoteCodeLoading?: boolean;
+  enabled?: boolean;
+  merge?: boolean;
+  reloadIntervalSeconds?: number;
+  /**
+   * Configuration sources to load. HTTP sources must use https://. Git sources must use
+   * https://, ssh:// or scp-style (user@host:path) URLs; ssh auth.privateKeyPath must be an
+   * absolute path without whitespace, quotes or shell metacharacters.
+   */
+  sources?: { [key: string]: any }[];
+  [property: string]: any;
 }
 
 /**
@@ -1214,7 +1243,11 @@ const typeMap: any = {
       { json: 'authorisedList', js: 'authorisedList', typ: u(undefined, a(r('AuthorisedRepo'))) },
       { json: 'cache', js: 'cache', typ: u(undefined, r('Cache')) },
       { json: 'commitConfig', js: 'commitConfig', typ: u(undefined, r('CommitConfig')) },
-      { json: 'configurationSources', js: 'configurationSources', typ: u(undefined, 'any') },
+      {
+        json: 'configurationSources',
+        js: 'configurationSources',
+        typ: u(undefined, r('ConfigurationSources')),
+      },
       { json: 'contactEmail', js: 'contactEmail', typ: u(undefined, '') },
       { json: 'cookieSecret', js: 'cookieSecret', typ: u(undefined, '') },
       { json: 'csrfProtection', js: 'csrfProtection', typ: u(undefined, true) },
@@ -1389,6 +1422,16 @@ const typeMap: any = {
       { json: 'patterns', js: 'patterns', typ: u(undefined, a('')) },
     ],
     false,
+  ),
+  ConfigurationSources: o(
+    [
+      { json: 'allowRemoteCodeLoading', js: 'allowRemoteCodeLoading', typ: u(undefined, true) },
+      { json: 'enabled', js: 'enabled', typ: u(undefined, true) },
+      { json: 'merge', js: 'merge', typ: u(undefined, true) },
+      { json: 'reloadIntervalSeconds', js: 'reloadIntervalSeconds', typ: u(undefined, 3.14) },
+      { json: 'sources', js: 'sources', typ: u(undefined, a(m('any'))) },
+    ],
+    'any',
   ),
   Domains: o(
     [

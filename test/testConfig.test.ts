@@ -16,6 +16,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi, MockInstance } from 'vitest';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import defaultSettings from '../proxy.config.json';
 
@@ -835,6 +836,32 @@ describe('validate config files', () => {
     }
   });
 
+  it('does not echo configuration source credentials in validation errors', () => {
+    const tmp = path.join(os.tmpdir(), `gp-validate-${Date.now()}.json`);
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify({
+        configurationSources: {
+          enabled: 'yes',
+          sources: [
+            {
+              type: 'http',
+              enabled: true,
+              url: 'https://config.example.com/proxy.json',
+              headers: { Authorization: 'Bearer super-secret-token' },
+            },
+          ],
+        },
+      }),
+    );
+    try {
+      expect(() => configFile.validate(tmp)).toThrow(/Invalid configuration format/);
+      expect(() => configFile.validate(tmp)).not.toThrow(/super-secret-token/);
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  });
+
   it('should validate using default config file when no path provided', () => {
     const originalConfigFile = configFile.getConfigFile();
     const mainConfigPath = path.join(__dirname, '..', 'proxy.config.json');
@@ -979,6 +1006,52 @@ describe('Configuration Update Handling', () => {
     expect(proxyStop).toHaveBeenCalledTimes(1);
     expect(proxyStart).toHaveBeenCalledTimes(1);
     expect(config.getSessionMaxAgeHours()).toBe(updatedConfig.sessionMaxAgeHours);
+  });
+
+  it('does not log source credentials when an update fails validation', async () => {
+    const updatedConfigFile = path.join(tempDir, 'updated-settings.json');
+    const proxyStop = vi.fn().mockResolvedValue(undefined);
+    const proxyStart = vi.fn().mockResolvedValue(undefined);
+    vi.doMock('../src/proxy', () => ({
+      stop: proxyStop,
+      start: proxyStart,
+    }));
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const configWithSources = {
+      configurationSources: {
+        enabled: true,
+        reloadIntervalSeconds: '60',
+        sources: [
+          { type: 'file', enabled: true, path: updatedConfigFile },
+          {
+            type: 'http',
+            enabled: false,
+            url: 'https://config.example.com/proxy.json',
+            headers: { Authorization: 'Bearer super-secret-token' },
+          },
+        ],
+      },
+    };
+
+    fs.writeFileSync(tempUserFile, JSON.stringify(configWithSources));
+    fs.writeFileSync(
+      updatedConfigFile,
+      JSON.stringify({ ...defaultSettings, sessionMaxAgeHours: 8 }),
+    );
+
+    try {
+      await import('../src/config');
+
+      await waitForMockCall(proxyStart);
+
+      expect(proxyStop).not.toHaveBeenCalled();
+      const logged = JSON.stringify(consoleErrorSpy.mock.calls);
+      expect(logged).toContain('Failed to apply new configuration');
+      expect(logged).not.toContain('super-secret-token');
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 
   it('should restart the proxy with the previous config when updates fail', async () => {

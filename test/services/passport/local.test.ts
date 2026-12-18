@@ -303,3 +303,57 @@ describe('local auth login hardening', () => {
     expect((done.mock.calls[0][1] as { username: string }).username).toBe('admin');
   });
 });
+
+describe('local auth session deserialization', () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  const configureWithUser = async (user: unknown) => {
+    vi.resetModules();
+    let deserialize:
+      ((username: string, done: (err: unknown, user?: unknown) => void) => unknown) | undefined;
+    const dbStub = {
+      findUser: vi.fn().mockResolvedValue(user),
+      createUser: vi.fn(),
+      updateUser: vi.fn(),
+    };
+    const passportStub = {
+      use: vi.fn(),
+      serializeUser: vi.fn(),
+      deserializeUser: vi.fn((fn) => {
+        deserialize = fn;
+      }),
+    };
+    vi.doMock('../../../src/db', () => dbStub);
+    const { configure } = await import('../../../src/service/passport/local');
+    await configure(passportStub as any);
+    expect(deserialize).toBeDefined();
+    const done = vi.fn();
+    await deserialize!('alice', done);
+    return { done, dbStub };
+  };
+
+  it('restores the session user without the password hash', async () => {
+    const { done, dbStub } = await configureWithUser({
+      username: 'alice',
+      password: '$2a$10$hashed',
+      email: 'alice@example.com',
+      admin: false,
+    });
+
+    expect(dbStub.findUser).toHaveBeenCalledWith('alice');
+    expect(done).toHaveBeenCalledWith(null, {
+      username: 'alice',
+      email: 'alice@example.com',
+      admin: false,
+    });
+    expect(done.mock.calls[0][1]).not.toHaveProperty('password');
+  });
+
+  it('returns no user when the account no longer exists', async () => {
+    const { done } = await configureWithUser(null);
+    expect(done).toHaveBeenCalledWith(null, null);
+  });
+});

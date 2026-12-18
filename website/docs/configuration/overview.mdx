@@ -164,7 +164,7 @@ To enable configuration sources, add the `configurationSources` section to your 
       {
         "type": "http",
         "enabled": true,
-        "url": "http://config-service/git-proxy-config",
+        "url": "https://config-service/git-proxy-config",
         "headers": {},
         "auth": {
           "type": "bearer",
@@ -179,7 +179,7 @@ To enable configuration sources, add the `configurationSources` section to your 
         "path": "git-proxy/config.json",
         "auth": {
           "type": "ssh",
-          "privateKeyPath": "/path/to/.ssh/id_rsa"
+          "privateKeyPath": "/home/git-proxy/.ssh/id_rsa"
         }
       }
     ]
@@ -192,15 +192,26 @@ The configuration options for `configurationSources` are:
 - `enabled`: Enable/disable dynamic configuration loading
 - `reloadIntervalSeconds`: How often to check for configuration updates (in seconds)
 - `merge`: When true, merges configurations from all enabled sources. When false, uses the last successful configuration load. This can be used to upload only partial configuration to external source
+- `allowRemoteCodeLoading`: When true, loaded sources may set `plugins` and `eventHandlers`. Defaults to `false` (see [Security of loaded configuration](#security-of-loaded-configuration))
 - `sources`: Array of configuration sources to load from
 
 Each source can be one of three types:
 
 1. `file`: Load from a local JSON file
-2. `http`: Load from an HTTP endpoint
-3. `git`: Load from a Git repository
+2. `http`: Load from an HTTPS endpoint (`url` must use `https://`)
+3. `git`: Load from a Git repository (`repository` must be an `https://`, `ssh://` or scp-style `user@host:path` URL; `git://` is not accepted)
 
 For Git sources, `branch` is optional. When set, GitProxy follows that branch. Otherwise, it follows the repository's current default branch, including later default-branch changes. Refreshes replace the cached checkout with the remote version, recovering from force pushes and detached checkouts. If the remote has no usable default branch, a Git source without `branch` fails to load.
+
+#### Security of loaded configuration
+
+Loaded sources are treated as less trusted than the local startup configuration:
+
+- `configurationSources` is always ignored in a loaded source, so a source cannot add, replace or disable sources. Only the local configuration file decides where configuration is loaded from.
+- `plugins` and `eventHandlers` load and run code inside the GitProxy process, so they are ignored in loaded sources by default. Set `configurationSources.allowRemoteCodeLoading` to `true` in the local configuration only if every source is as trusted as the local file.
+- A warning is logged whenever a loaded source sets one of these ignored keys.
+- For Git sources with `auth.type: "ssh"`, `privateKeyPath` must be an absolute path containing only letters, digits and `.`, `_`, `-`, `/`, `\` or `:`. Paths with whitespace, quotes or shell metacharacters are rejected before Git runs.
+- Credentials and query strings in source URLs are redacted (`https://<redacted>@host/...?<redacted>`) in logs and error messages. Cached Git checkouts are stored in a directory named after a SHA-256 hash of the repository URL; checkouts cached by earlier versions are cloned again once.
 
 When configuration changes are detected, GitProxy will:
 

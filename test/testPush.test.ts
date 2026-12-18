@@ -147,6 +147,35 @@ describe('Push API', () => {
       expect(res.body).toMatchObject(TEST_PUSH);
     });
 
+    it('should list audited pushes while ignoring $where and operator query parameters', async () => {
+      await db.writeAudit(TEST_PUSH);
+      await loginAsApprover();
+      const getPushes = vi.spyOn(db, 'getPushes');
+
+      const res = await request(app)
+        .get('/api/v1/push')
+        .set('Cookie', `${cookie}`)
+        .query('$where=sleep(5000)||true&authorised[$ne]=x&_activity.deleted=true&error=false');
+
+      expect(res.status).toBe(200);
+      expect(res.body.map((p: Action) => p.id)).toContain(TEST_PUSH.id);
+      expect(getPushes.mock.lastCall?.[0]).toEqual({ type: 'push', error: false });
+      getPushes.mockRestore();
+    });
+
+    it('should still reject list filters that exclude the audited push', async () => {
+      await db.writeAudit(TEST_PUSH);
+      await loginAsApprover();
+
+      const res = await request(app)
+        .get('/api/v1/push')
+        .set('Cookie', `${cookie}`)
+        .query('$where=1&authorised=true');
+
+      expect(res.status).toBe(200);
+      expect(res.body.map((p: Action) => p.id)).not.toContain(TEST_PUSH.id);
+    });
+
     it('should get 404 for unknown push', async () => {
       await loginAsApprover();
       const commitId = `${EMPTY_COMMIT_HASH}__79b4d8953cbc324bcc1eb53d6412ff89666c241f`;

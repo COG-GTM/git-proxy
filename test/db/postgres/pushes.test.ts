@@ -83,6 +83,27 @@ describe('PostgreSQL - Pushes', async () => {
       expect(params).toEqual([true]);
     });
 
+    it('filters by url from the stored push document', async () => {
+      mockQuery.mockResolvedValue({ rowCount: 0, rows: [] });
+
+      await getPushes({ type: 'push', url: 'https://github.com/finos/git-proxy.git' });
+
+      const [sql, params] = mockQuery.mock.calls[0];
+      expect(sql).toContain('type = $1');
+      expect(sql).toContain("(data->>'url') = $2");
+      expect(params).toEqual(['push', 'https://github.com/finos/git-proxy.git']);
+    });
+
+    it('ignores operator keys and non-scalar values', async () => {
+      mockQuery.mockResolvedValue({ rowCount: 0, rows: [] });
+
+      await getPushes({ $where: 'true', authorised: { $ne: false } } as never);
+
+      const [sql, params] = mockQuery.mock.calls[0];
+      expect(sql).toMatch(/FROM pushes\s+ORDER BY timestamp DESC, id ASC$/);
+      expect(params).toEqual([]);
+    });
+
     it('ignores unknown filter keys', async () => {
       mockQuery.mockResolvedValue({ rowCount: 0, rows: [] });
 

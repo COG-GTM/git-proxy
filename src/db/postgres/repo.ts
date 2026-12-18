@@ -18,6 +18,7 @@ import { PoolClient } from 'pg';
 
 import { Repo, RepoQuery } from '../types';
 import { query, withTransaction } from './helper';
+import { pickRepoFilter } from '../queryFilter';
 
 interface RepoRow {
   _id: string;
@@ -63,18 +64,19 @@ const SELECT_REPOS = `
 
 const GROUP_BY = 'GROUP BY r._id';
 
-export const getRepos = async (q: Partial<RepoQuery> = {}): Promise<Repo[]> => {
+export const getRepos = async (filter: Partial<RepoQuery> = {}): Promise<Repo[]> => {
+  const q = pickRepoFilter(filter);
   const clauses: string[] = [];
   const values: unknown[] = [];
-  if (q.name) {
-    values.push(q.name.toLowerCase());
+  if (q.name !== undefined) {
+    values.push(q.name);
     clauses.push(`r.name = $${values.length}`);
   }
   if (q.project !== undefined) {
     values.push(q.project);
     clauses.push(`r.project = $${values.length}`);
   }
-  if (q.url) {
+  if (q.url !== undefined) {
     values.push(q.url);
     clauses.push(`r.url = $${values.length}`);
   }

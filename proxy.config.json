@@ -161,7 +161,7 @@
       {
         "type": "http",
         "enabled": false,
-        "url": "http://config-service/git-proxy-config",
+        "url": "https://config-service/git-proxy-config",
         "headers": {},
         "auth": {
           "type": "bearer",

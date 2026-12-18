@@ -21,6 +21,7 @@ import { toClass } from '../helper';
 import { PushPage, PushQuery, RepoPushRollupsByCanonicalUrl } from '../types';
 import { pushListSort, resolvePushPage } from '../pushPage';
 import { pushListProjection } from '../pushProjection';
+import { pickPushFilter } from '../queryFilter';
 import { compactPush, restorePush } from '../pushStorage';
 import {
   RepoActivityIndex,
@@ -110,8 +111,9 @@ const findPushList = (filter: Record<string, unknown>, page?: PushPage): Promise
   });
 };
 
+// NeDB has no $eq; pickPushFilter already limits values to plain scalars, which NeDB matches by equality.
 export const getPushes = (query: Partial<PushQuery>, page?: PushPage): Promise<Action[]> =>
-  findPushList(query ?? defaultPushQuery, page);
+  findPushList(pickPushFilter(query ?? defaultPushQuery), page);
 
 export const getPushesForUserProfile = (
   emailVariants: string[],

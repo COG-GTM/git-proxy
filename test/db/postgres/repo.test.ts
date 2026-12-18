@@ -78,6 +78,20 @@ describe('PostgreSQL - Repo', async () => {
       expect(repos[0].users.canPush).toEqual(['bob']);
     });
 
+    it('ignores operator, dotted and unknown keys and non-scalar values', async () => {
+      mockQuery.mockResolvedValue({ rowCount: 0, rows: [] });
+      await getRepos({
+        $where: 'true',
+        'users.canPush': 'alice',
+        name: { $ne: null },
+        project: 'finos',
+      } as never);
+      const [sql, params] = mockQuery.mock.calls[0];
+      expect(sql).toContain('r.project = $1');
+      expect(sql).not.toContain('r.name =');
+      expect(params).toEqual(['finos']);
+    });
+
     it('adds no filter clause but still groups when no query is supplied', async () => {
       mockQuery.mockResolvedValue({ rowCount: 0, rows: [] });
       await getRepos();

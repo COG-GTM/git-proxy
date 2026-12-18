@@ -20,13 +20,18 @@ import axios from 'axios';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { EventEmitter } from 'events';
+import { createHash } from 'crypto';
 import envPaths from 'env-paths';
 import { GitProxyConfig } from './generated/config';
 import { Configuration, ConfigurationSource, FileSource, HttpSource, GitSource } from './types';
 import { loadConfig, validateConfig } from './validators';
-import { handleErrorAndLog, handleErrorAndThrow } from '../utils/errors';
+import { getErrorMessage, handleErrorAndLog } from '../utils/errors';
+import { redactUrlCredentials } from '../utils/redact';
 
 const execFileAsync = promisify(execFile);
+
+// Stops git from following an https:// redirect to plaintext http://.
+export const NO_PLAINTEXT_HTTP = ['-c', 'protocol.http.allow=never'];
 
 // Add path validation helper
 function isValidPath(filePath: string): boolean {
@@ -45,11 +50,94 @@ function isValidPath(filePath: string): boolean {
 
 // Add URL validation helper
 function isValidGitUrl(url: string): boolean {
-  // Allow git://, https://, or ssh:// URLs
-  // Also allow scp-style URLs (user@host:path)
-  const validUrlPattern =
-    /^(git:\/\/|https:\/\/|ssh:\/\/|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}:)/;
+  // Allow https:// or ssh:// URLs, and scp-style URLs (user@host:path).
+  // Unauthenticated, unencrypted git:// is rejected.
+  const validUrlPattern = /^(https:\/\/|ssh:\/\/|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}:)/;
   return typeof url === 'string' && validUrlPattern.test(url);
+}
+
+function isHttpsUrl(url: string): boolean {
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The private key path is interpolated into GIT_SSH_COMMAND, which git runs
+ * through a shell, so only allow absolute paths made of plain path characters.
+ */
+function isValidPrivateKeyPath(keyPath: unknown): keyPath is string {
+  return (
+    typeof keyPath === 'string' &&
+    path.isAbsolute(keyPath) &&
+    /^[A-Za-z0-9._\-/\\:]+$/.test(keyPath)
+  );
+}
+
+/** Cache directory name for a Git source; hashed so credentials in the URL never reach disk paths or logs. */
+function gitCacheDirName(repository: string): string {
+  return createHash('sha256').update(repository).digest('hex');
+}
+
+// Earlier versions named the cache dir after the base64 URL, which embeds any credentials.
+function legacyGitCacheDirName(repository: string): string {
+  return Buffer.from(repository)
+    .toString('base64')
+    .replace(/[^a-zA-Z0-9]/g, '_');
+}
+
+async function removeLegacyGitCacheDir(cacheRoot: string, repository: string): Promise<void> {
+  const legacyName = legacyGitCacheDirName(repository);
+  // Names past the usual 255-byte filename limit could never have been created.
+  if (legacyName.length > 255) return;
+  const legacyDir = path.join(cacheRoot, legacyName);
+  if (path.dirname(legacyDir) !== cacheRoot) return;
+  try {
+    await fs.promises.rm(legacyDir, { recursive: true, force: true });
+  } catch {
+    // Best effort: the error text would include the credential-bearing legacy path.
+    console.warn('Could not remove a legacy git configuration cache directory');
+  }
+}
+
+// Keys a loaded (file/HTTP/Git) configuration source may never set: only the
+// local startup configuration decides where configuration comes from.
+const ALWAYS_PROTECTED_REMOTE_KEYS = ['configurationSources'] as const;
+// Keys that load and run code in the GitProxy process; ignored in loaded
+// sources unless configurationSources.allowRemoteCodeLoading is true.
+const CODE_LOADING_REMOTE_KEYS = ['plugins', 'eventHandlers'] as const;
+
+type RemoteConfiguration = Omit<GitProxyConfig, 'configurationSources'>;
+
+function stripProtectedRemoteKeys(
+  config: GitProxyConfig,
+  sourceType: string,
+  allowRemoteCodeLoading = false,
+): RemoteConfiguration {
+  const protectedKeys: readonly string[] = allowRemoteCodeLoading
+    ? ALWAYS_PROTECTED_REMOTE_KEYS
+    : [...ALWAYS_PROTECTED_REMOTE_KEYS, ...CODE_LOADING_REMOTE_KEYS];
+  const sanitized: Record<string, unknown> = { ...config };
+  for (const key of protectedKeys) {
+    if (!Object.prototype.hasOwnProperty.call(sanitized, key)) continue;
+    // The config parser adds omitted optional keys as undefined; only warn on real values.
+    const wasSet = sanitized[key] !== undefined;
+    delete sanitized[key];
+    if (wasSet) {
+      console.warn(
+        `Ignoring "${key}" from ${sourceType} configuration source: it can only be set in the local configuration`,
+      );
+    }
+  }
+  return sanitized as RemoteConfiguration;
+}
+
+function throwRedacted(error: unknown, message: string): never {
+  const safeMessage = redactUrlCredentials(message);
+  console.error(safeMessage);
+  throw new Error(`${safeMessage}: ${redactUrlCredentials(getErrorMessage(error))}`);
 }
 
 // Add branch name validation helper
@@ -164,13 +252,15 @@ export class ConfigLoader extends EventEmitter {
       const enabledSources = configurationSources.sources.filter(
         (source: ConfigurationSource) => source.enabled,
       );
+      const allowRemoteCodeLoading = configurationSources.allowRemoteCodeLoading === true;
       console.log(`Found ${enabledSources.length} enabled configuration sources`);
 
       const loadedConfigs = await Promise.all(
         enabledSources.map(async (source: ConfigurationSource) => {
           try {
             console.log(`Loading configuration from ${source.type} source`);
-            return await this.loadFromSource(source);
+            const loaded = await this.loadFromSource(source);
+            return stripProtectedRemoteKeys(loaded, source.type, allowRemoteCodeLoading);
           } catch (error: unknown) {
             handleErrorAndLog(error, `Error loading from ${source.type} source`);
             return null;
@@ -180,7 +270,7 @@ export class ConfigLoader extends EventEmitter {
 
       // Filter out null results from failed loads
       const nonNullConfigs = loadedConfigs.filter(
-        (config): config is GitProxyConfig => config !== null,
+        (config): config is RemoteConfiguration => config !== null,
       );
 
       if (nonNullConfigs.length === 0) {
@@ -193,13 +283,13 @@ export class ConfigLoader extends EventEmitter {
       console.log(`Using ${shouldMerge ? 'merge' : 'override'} strategy for configuration`);
 
       const newConfig = shouldMerge
-        ? nonNullConfigs.reduce(
+        ? nonNullConfigs.reduce<Configuration>(
             (acc, curr) => {
               return this.deepMerge(acc, curr) as Configuration;
             },
             { ...this.config },
           )
-        : { ...this.config, ...nonNullConfigs[nonNullConfigs.length - 1] }; // Use last config for override
+        : ({ ...this.config, ...nonNullConfigs[nonNullConfigs.length - 1] } as Configuration); // Use last config for override
 
       if (!validateConfig(newConfig)) {
         console.error('Invalid configuration, skipping reload');
@@ -247,24 +337,40 @@ export class ConfigLoader extends EventEmitter {
   }
 
   async loadFromHttp(source: HttpSource): Promise<GitProxyConfig> {
-    console.log(`Loading configuration from HTTP: ${source.url}`);
+    if (!source.url || !isHttpsUrl(source.url)) {
+      throw new Error('HTTP configuration sources must use an https:// URL');
+    }
+    const safeUrl = redactUrlCredentials(source.url);
+    console.log(`Loading configuration from HTTP: ${safeUrl}`);
     const headers = {
       ...source.headers,
       ...(source.auth?.type === 'bearer' ? { Authorization: `Bearer ${source.auth.token}` } : {}),
     };
 
-    return loadConfig(`HTTP: ${source.url}`, async () => {
-      const response = await axios.get(source.url, { headers });
+    return loadConfig(`HTTP: ${safeUrl}`, async () => {
+      const response = await axios.get(source.url, {
+        headers,
+        beforeRedirect: (options) => {
+          if (options.protocol !== 'https:') {
+            throw new Error('HTTP configuration source redirected to a non-https URL');
+          }
+        },
+      });
       return typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
     });
   }
 
   async loadFromGit(source: GitSource): Promise<GitProxyConfig> {
-    console.log(`Loading configuration from Git: ${source.repository}`);
-
     // Validate inputs
     if (!source.repository || !isValidGitUrl(source.repository)) {
       throw new Error('Invalid repository URL format');
+    }
+    const safeRepository = redactUrlCredentials(source.repository);
+    console.log(`Loading configuration from Git: ${safeRepository}`);
+    if (source.auth?.type === 'ssh' && !isValidPrivateKeyPath(source.auth.privateKeyPath)) {
+      throw new Error(
+        'Invalid ssh privateKeyPath: must be an absolute path without whitespace, quotes or shell metacharacters',
+      );
     }
     if (source.branch && !isValidBranchName(source.branch)) {
       throw new Error('Invalid branch name format');
@@ -282,10 +388,8 @@ export class ConfigLoader extends EventEmitter {
     await fs.promises.mkdir(tempDir, { recursive: true });
 
     // Create a safe directory name from the repository URL
-    const repoDirName = Buffer.from(source.repository)
-      .toString('base64')
-      .replace(/[^a-zA-Z0-9]/g, '_');
-    const repoDir = path.join(tempDir, repoDirName);
+    const repoDir = path.join(tempDir, gitCacheDirName(source.repository));
+    await removeLegacyGitCacheDir(tempDir, source.repository);
 
     if (!isValidPath(repoDir)) {
       throw new Error('Invalid repository directory path');
@@ -300,39 +404,51 @@ export class ConfigLoader extends EventEmitter {
       GIT_TERMINAL_PROMPT: 'false',
       ...(source.auth?.type === 'ssh'
         ? {
-            GIT_SSH_COMMAND: `ssh -i ${source.auth.privateKeyPath}`,
+            GIT_SSH_COMMAND: `ssh -i '${source.auth.privateKeyPath}'`,
           }
         : {}),
     };
     const gitOptions = { cwd: repoDir, env: gitEnv };
 
     if (!fs.existsSync(repoDir)) {
-      console.log(`Cloning repository ${source.repository} to ${repoDir}`);
+      console.log(`Cloning repository ${safeRepository} to ${repoDir}`);
       const execOptions = {
         cwd: process.cwd(),
         env: gitEnv,
       };
 
       try {
-        await execFileAsync('git', ['clone', source.repository, repoDir], execOptions);
+        await execFileAsync(
+          'git',
+          [...NO_PLAINTEXT_HTTP, 'clone', source.repository, repoDir],
+          execOptions,
+        );
         console.log('Repository cloned successfully');
       } catch (error: unknown) {
-        handleErrorAndThrow(error, 'Failed to clone repository');
+        throwRedacted(error, 'Failed to clone repository');
       }
     } else {
-      console.log(`Fetching latest changes from ${source.repository}`);
+      console.log(`Fetching latest changes from ${safeRepository}`);
       try {
-        await execFileAsync('git', ['fetch', '--prune', 'origin'], gitOptions);
+        await execFileAsync(
+          'git',
+          [...NO_PLAINTEXT_HTTP, 'fetch', '--prune', 'origin'],
+          gitOptions,
+        );
         console.log('Repository fetched successfully');
       } catch (error: unknown) {
-        handleErrorAndThrow(error, 'Failed to fetch repository');
+        throwRedacted(error, 'Failed to fetch repository');
       }
     }
 
     let branch = source.branch;
     if (!branch) {
       try {
-        await execFileAsync('git', ['remote', 'set-head', 'origin', '--auto'], gitOptions);
+        await execFileAsync(
+          'git',
+          [...NO_PLAINTEXT_HTTP, 'remote', 'set-head', 'origin', '--auto'],
+          gitOptions,
+        );
         const { stdout } = await execFileAsync(
           'git',
           ['symbolic-ref', 'refs/remotes/origin/HEAD'],
@@ -340,7 +456,7 @@ export class ConfigLoader extends EventEmitter {
         );
         branch = stdout.trim().slice('refs/remotes/origin/'.length);
       } catch (error: unknown) {
-        return handleErrorAndThrow(error, 'Failed to resolve repository default branch');
+        return throwRedacted(error, 'Failed to resolve repository default branch');
       }
     }
 
@@ -349,7 +465,7 @@ export class ConfigLoader extends EventEmitter {
       await execFileAsync('git', ['checkout', '-f', '-B', branch, `origin/${branch}`], gitOptions);
       console.log(`Branch ${branch} checked out successfully`);
     } catch (error: unknown) {
-      handleErrorAndThrow(error, `Failed to checkout branch ${branch}`);
+      throwRedacted(error, `Failed to checkout branch ${branch}`);
     }
 
     // Read and parse config file
@@ -391,4 +507,13 @@ function isObject(item: unknown): item is Record<string, any> {
 }
 
 export default ConfigLoader;
-export { isValidGitUrl, isValidPath, isValidBranchName };
+export {
+  isValidGitUrl,
+  isValidPath,
+  isValidBranchName,
+  isValidPrivateKeyPath,
+  gitCacheDirName,
+  legacyGitCacheDirName,
+  removeLegacyGitCacheDir,
+  stripProtectedRemoteKeys,
+};

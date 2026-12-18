@@ -28,6 +28,7 @@ import { pushListProjection } from '../pushProjection';
 import { compactPush, restorePush } from '../pushStorage';
 import { PushPage, PushQuery } from '../types';
 import { pushListSort, resolvePushPage } from '../pushPage';
+import { pickPushFilter, toEqFilter } from '../queryFilter';
 import { CompletedAttestation, Rejection } from '../../proxy/processors/types';
 import { buildUserProfilePushFilter } from '../userProfilePushQuery';
 
@@ -58,7 +59,7 @@ const findPushList = (filter: Filter<Document>, page?: PushPage): Promise<Action
 export const getPushes = async (
   query: Partial<PushQuery> = defaultPushQuery,
   page?: PushPage,
-): Promise<Action[]> => findPushList(query, page);
+): Promise<Action[]> => findPushList(toEqFilter(pickPushFilter(query)), page);
 
 export const getPushesForUserProfile = async (
   emailVariants: string[],

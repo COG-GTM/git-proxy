@@ -74,11 +74,7 @@ export const configure = async (passport: PassportStatic): Promise<PassportStati
           profile.id = profile.username;
           req.user = profile;
 
-          console.log(
-            `passport.activeDirectory: resolved login ${
-              profile._json.userPrincipalName
-            }, profile=${JSON.stringify(profile)}`,
-          );
+          console.log(`passport.activeDirectory: resolved login ${profile.username}`);
           // First check to see if the user is in the AD user group
           try {
             const isUser = await ldaphelper.isUserInAdGroup(req, profile, ad, domain, userGroup);

@@ -18,13 +18,12 @@ import _ from 'lodash';
 import { Repo, RepoQuery } from '../types';
 import { connect } from './helper';
 import { toClass } from '../helper';
+import { pickRepoFilter, toEqFilter } from '../queryFilter';
 import { ObjectId, OptionalId, Document } from 'mongodb';
 const collectionName = 'repos';
 
 export const getRepos = async (query: Partial<RepoQuery> = {}): Promise<Repo[]> => {
-  // Repo names are stored lowercased, so match the name filter case-insensitively like getRepo
-  const filter =
-    typeof query.name === 'string' ? { ...query, name: query.name.toLowerCase() } : query;
+  const filter = toEqFilter(pickRepoFilter(query));
   const collection = await connect(collectionName);
   const docs = await collection.find(filter).toArray();
   return _.chain(docs)

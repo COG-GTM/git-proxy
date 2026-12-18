@@ -72,6 +72,7 @@ interface ConfigurationSources {
   sources: ConfigurationSource[];
   reloadIntervalSeconds: number;
   merge?: boolean;
+  allowRemoteCodeLoading?: boolean;
 }
 
 export interface Configuration extends GitProxyConfig {

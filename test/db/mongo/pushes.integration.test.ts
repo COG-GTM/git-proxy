@@ -165,6 +165,36 @@ describe.runIf(shouldRunMongoTests)('MongoDB Pushes Integration Tests', () => {
       expect(authorisedPush).toBeDefined();
     });
 
+    it('should ignore $where and operator values instead of evaluating them', async () => {
+      const defaults = await getPushes();
+      // $where: 'false' would match nothing if it reached the server.
+      const withWhere = await getPushes({
+        error: false,
+        blocked: true,
+        allowPush: false,
+        authorised: false,
+        type: 'push',
+        $where: 'false',
+      } as never);
+      expect(withWhere.map((p) => p.id).sort()).toEqual(defaults.map((p) => p.id).sort());
+
+      // An operator object as a value is dropped rather than matching every push.
+      const withOperator = await getPushes({ authorised: { $ne: null } } as never);
+      expect(withOperator.map((p) => p.id)).toEqual(
+        expect.arrayContaining(['push-list-1', 'push-authorised']),
+      );
+    });
+
+    it('should filter pushes by url', async () => {
+      await writeAudit(
+        createTestAction({ id: 'push-other-url', url: 'https://github.com/test/other.git' }),
+      );
+
+      const result = await getPushes({ type: 'push', url: 'https://github.com/test/other.git' });
+
+      expect(result.map((p) => p.id)).toEqual(['push-other-url']);
+    });
+
     it('should return projected fields only', async () => {
       const result = await getPushes();
 

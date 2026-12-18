@@ -190,7 +190,8 @@ router.get('/openidconnect/callback', (req: Request, res: Response, next: NextFu
           console.error('Login error:', err);
           return res.status(500).end();
         }
-        console.log('Logged in successfully. User:', user);
+        // JSON-encoded so line breaks in an IdP-supplied username cannot forge log entries.
+        console.log(`Logged in successfully. User: ${JSON.stringify((user as User).username)}`);
         return res.redirect(`${getUIHost()}:${getUIPort()}/dashboard/profile`);
       });
     },
@@ -405,7 +406,6 @@ router.post('/create-user', async (req: Request, res: Response) => {
 });
 
 router.get('/csrf-token', (req: Request, res: Response) => {
-  console.log('req.user', req.user);
   res.send({ csrfToken: (req as any).csrfToken() });
 });
 

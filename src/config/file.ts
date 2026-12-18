@@ -16,7 +16,7 @@
 
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { Convert } from './generated/config';
+import { parseGitProxyConfig } from './validators';
 
 let configFile: string = join(__dirname, '../../proxy.config.json');
 
@@ -40,8 +40,8 @@ export function getConfigFile() {
 }
 
 export function validate(filePath: string = configFile): boolean {
-  // Use QuickType to validate the configuration
+  // Use QuickType to validate the configuration, without echoing values in errors
   const configContent = readFileSync(filePath, 'utf-8');
-  Convert.toGitProxyConfig(configContent);
+  parseGitProxyConfig(configContent, filePath);
   return true;
 }

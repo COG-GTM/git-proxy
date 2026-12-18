@@ -192,6 +192,10 @@ export interface Sink {
   ensureSessionStoreReady?: () => Promise<void>;
   getRepoPushRollupsByCanonicalUrl: () => Promise<RepoPushRollupsByCanonicalUrl>;
   rebuildRepoPushRollups: () => Promise<RepoPushRollupsByCanonicalUrl>;
+  /**
+   * List pushes, newest first. Filters by exact match on `PUSH_FILTER_FIELDS`
+   * (src/db/queryFilter.ts) only; other keys and non-scalar values are ignored.
+   */
   getPushes: (query: Partial<PushQuery>, page?: PushPage) => Promise<Action[]>;
   getPushesForUserProfile: (
     emailVariants: string[],
