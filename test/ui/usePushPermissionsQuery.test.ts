@@ -44,4 +44,8 @@ describe('push permissions query', () => {
     expect(getPushPermissionsMock).toHaveBeenCalledWith('p1');
     expect(result).toEqual(denied);
   });
+
+  it('never treats cached permissions as fresh', () => {
+    expect(pushPermissionsQueryOptions('p1').staleTime).toBe(0);
+  });
 });

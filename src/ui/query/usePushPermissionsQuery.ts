@@ -34,6 +34,8 @@ export const pushPermissionsQueryOptions = (id: string | undefined) => ({
   enabled: Boolean(id),
   // a placeholder, not cached data: the permissions are always fetched
   placeholderData: DEFAULT_PERMISSIONS,
+  // access can change between visits, so a cached decision is never reused as fresh
+  staleTime: 0,
 });
 
 export function usePushPermissionsQuery(id: string | undefined) {
