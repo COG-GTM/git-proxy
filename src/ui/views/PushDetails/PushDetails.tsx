@@ -171,6 +171,10 @@ const PushDetails = () => {
       navigate('/login', { replace: true });
       return;
     }
+    if (result.status === 409) {
+      // decided by someone else meanwhile: refetch so the review controls disappear
+      void queryClient.invalidateQueries({ queryKey: pushQueryKeys.all });
+    }
     setMessage(result.message || 'Something went wrong...');
   };
 
