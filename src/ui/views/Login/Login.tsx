@@ -97,6 +97,8 @@ const Login = () => {
           setGitAccountError(true);
         } else if (error.response?.status === 403) {
           setMessage(processAuthError(error, false));
+        } else if (error.response?.status === 429) {
+          setMessage('Too many failed login attempts. Please wait and try again later.');
         } else {
           setMessage('You entered an invalid username or password.');
         }
