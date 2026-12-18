@@ -1278,6 +1278,19 @@ describe('Validation Helpers', () => {
       expect(fs.existsSync(legacyDir)).toBe(false);
     });
 
+    it('does not fail or log the legacy path when removal fails', async () => {
+      const repo = 'https://user:tok@example.com/org/config.git';
+      const legacyName = legacyGitCacheDirName(repo);
+      vi.spyOn(fs.promises, 'rm').mockRejectedValueOnce(
+        new Error(`EACCES: permission denied, rmdir '${path.join(cacheRoot, legacyName)}'`),
+      );
+      const warn = vi.spyOn(console, 'warn');
+
+      await expect(removeLegacyGitCacheDir(cacheRoot, repo)).resolves.toBeUndefined();
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(legacyName);
+      vi.restoreAllMocks();
+    });
+
     it('skips names past the filename limit instead of failing', async () => {
       const longRepo = `https://example.com/${'a'.repeat(240)}.git`;
       expect(legacyGitCacheDirName(longRepo).length).toBeGreaterThan(255);

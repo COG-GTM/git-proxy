@@ -91,7 +91,12 @@ async function removeLegacyGitCacheDir(cacheRoot: string, repository: string): P
   if (legacyName.length > 255) return;
   const legacyDir = path.join(cacheRoot, legacyName);
   if (path.dirname(legacyDir) !== cacheRoot) return;
-  await fs.promises.rm(legacyDir, { recursive: true, force: true });
+  try {
+    await fs.promises.rm(legacyDir, { recursive: true, force: true });
+  } catch {
+    // Best effort: the error text would include the credential-bearing legacy path.
+    console.warn('Could not remove a legacy git configuration cache directory');
+  }
 }
 
 // Keys a loaded (file/HTTP/Git) configuration source may never set: only the
