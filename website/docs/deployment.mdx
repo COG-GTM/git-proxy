@@ -11,7 +11,7 @@ For configuration details, see the [Configuration Overview](/docs/configuration/
 ### System Requirements
 
 - **Node.js**: >= 22.13.1, or >= 24.0.0
-- **Git**: Required for cloning and pack operations (2.31 or later if the [repository cache](#repository-cache) is enabled)
+- **Git**: Required for cloning and pack operations (2.31 or later if the [repository cache](#repository-cache) or gitleaks scanning is enabled)
 - **Operating System**: Linux, macOS, or Windows
 
 ### Database Options
@@ -80,6 +80,7 @@ git-proxy --config ./proxy.config.json
 ```
 
 Expected output:
+
 ```
 Listening on 8000
 Service Listening on 8080
@@ -100,6 +101,7 @@ git remote add proxy http://localhost:8000/my-org/my-repo.git
 ```
 
 Or replace the existing origin:
+
 ```bash
 git remote set-url origin http://localhost:8000/my-org/my-repo.git
 ```
@@ -113,6 +115,7 @@ git push proxy main
 ```
 
 You should receive a message with a review URL:
+
 ```
 remote: GitProxy has received your push
 remote: Shareable Link
@@ -127,6 +130,7 @@ remote: http://localhost:8080/dashboard/push/3f9c2a7e1b8d4c6f0a5e9b2d7c1f4a8e6b3
    - Password: `admin`
 
    See the [Authentication](/docs/architecture/architecture.md#authentication) section of the architecture guide for more details.
+
 3. Review the push and approve it
 4. Push again to forward to upstream:
    ```bash
@@ -161,6 +165,7 @@ docker build -t git-proxy:local .
 The Dockerfile uses a multi-stage build with Node.js 22, installs `git` and `tini`, and runs as a non-root user (UID 1000). Ports 8000 (proxy) and 8080 (UI/API) are exposed.
 
 View logs:
+
 ```bash
 docker logs -f git-proxy
 ```
@@ -169,16 +174,17 @@ docker logs -f git-proxy
 
 The following environment variables can be set at container runtime:
 
-| Variable                 | Default      | Description                                              |
-| ------------------------ | ------------ | -------------------------------------------------------- |
-| `GIT_PROXY_SERVER_PORT`  | `8000`       | Proxy server port                                        |
-| `GIT_PROXY_UI_PORT`      | `8080`       | UI/API server port (HTTP)                                |
-| `GIT_PROXY_HTTPS_UI_PORT`| `8444`       | UI/API server port (HTTPS, active when `tls.enabled`)    |
-| `ALLOWED_ORIGINS`        | (empty)      | CORS allowed origins (comma-separated, or `*` for all)   |
-| `API_URL`                | (empty)      | API URL for the UI (leave empty for same-origin)         |
-| `NODE_ENV`               | `production` | Node environment                                         |
+| Variable                  | Default      | Description                                            |
+| ------------------------- | ------------ | ------------------------------------------------------ |
+| `GIT_PROXY_SERVER_PORT`   | `8000`       | Proxy server port                                      |
+| `GIT_PROXY_UI_PORT`       | `8080`       | UI/API server port (HTTP)                              |
+| `GIT_PROXY_HTTPS_UI_PORT` | `8444`       | UI/API server port (HTTPS, active when `tls.enabled`)  |
+| `ALLOWED_ORIGINS`         | (empty)      | CORS allowed origins (comma-separated, or `*` for all) |
+| `API_URL`                 | (empty)      | API URL for the UI (leave empty for same-origin)       |
+| `NODE_ENV`                | `production` | Node environment                                       |
 
 Example with environment variables:
+
 ```bash
 docker run -d \
   --name git-proxy \
@@ -240,21 +246,25 @@ git push origin main
 GitProxy prompts for credentials on each push. To cache credentials:
 
 **macOS:**
+
 ```bash
 git config --global credential.helper osxkeychain
 ```
 
 **Windows:**
+
 ```bash
 git config --global credential.helper manager
 ```
 
 **Linux:**
+
 ```bash
 git config --global credential.helper store
 ```
 
 **Required credentials for pushing through GitProxy to GitHub:**
+
 - GitHub username
 - Personal Access Token (PAT) with at minimum `public_repo` scope
 
@@ -287,6 +297,7 @@ Switch from the default file-based database to MongoDB for production use:
 ```
 
 **Recommendations:**
+
 - Use MongoDB 6.0 or later
 - Enable authentication and TLS/SSL
 - Configure replica sets for high availability
@@ -308,12 +319,12 @@ The cache is disabled by default. Enabling it is recommended for production:
 }
 ```
 
-| Setting             | Default           | Description                                              |
-| ------------------- | ----------------- | -------------------------------------------------------- |
-| `maxSizeGB`         | `10`              | Least recently used mirrors are removed above this size  |
-| `maxRepositories`   | `50`              | Least recently used mirrors are removed above this count |
-| `cacheDir`          | `./.repo-cache`   | Where the mirrors are stored                             |
-| `gitTimeoutSeconds` | `3600`            | A git command running longer than this fails the push    |
+| Setting             | Default         | Description                                              |
+| ------------------- | --------------- | -------------------------------------------------------- |
+| `maxSizeGB`         | `10`            | Least recently used mirrors are removed above this size  |
+| `maxRepositories`   | `50`            | Least recently used mirrors are removed above this count |
+| `cacheDir`          | `./.repo-cache` | Where the mirrors are stored                             |
+| `gitTimeoutSeconds` | `3600`          | A git command running longer than this fails the push    |
 
 Things to know:
 
@@ -349,11 +360,13 @@ GitProxy does not currently ship with built-in metrics or structured logging. Re
 ### Backup
 
 **MongoDB:**
+
 ```bash
 mongodump --uri="mongodb://localhost:27017/gitproxy" --out=/backup/$(date +%Y%m%d)
 ```
 
 **File-based (NeDB):**
+
 ```bash
 tar -czf gitproxy-backup-$(date +%Y%m%d).tar.gz ./.data
 ```

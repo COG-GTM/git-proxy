@@ -188,7 +188,9 @@ const getCommitPatches = async (action: Action): Promise<string> => {
       '--stdin',
       '--format=',
       '--patch',
-      '--diff-merges=first-parent',
+      // `-m --first-parent` rather than --diff-merges, which needs git 2.31
+      '-m',
+      '--first-parent',
       '--no-color',
       '--no-ext-diff',
       '--no-textconv',
