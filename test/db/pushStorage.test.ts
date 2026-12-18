@@ -16,7 +16,12 @@
 
 import { describe, expect, it } from 'vitest';
 import { Action, RequestType, Step } from '../../src/proxy/actions';
-import { compactPush, restorePush } from '../../src/db/pushStorage';
+import {
+  clipText,
+  COMMIT_SUMMARY_TEXT_MAX,
+  compactPush,
+  restorePush,
+} from '../../src/db/pushStorage';
 
 const makePush = () =>
   new Action('compact', RequestType.PUSH, 'POST', 1, 'https://example.com/a/b');
@@ -36,7 +41,7 @@ describe('push storage representation', () => {
     expect(action).not.toHaveProperty('_lastStepIndex');
 
     const restored = restorePush(Object.assign(makePush(), JSON.parse(JSON.stringify(stored))));
-    expect(restored).toEqual(action);
+    expect({ ...restored }).toEqual({ ...action, commitSummary: { count: 0 } });
     expect(restored.getLastStep()).toBe(restored.steps[0]);
     expect(restored).not.toHaveProperty('_lastStepIndex');
     expect(compactPush(restored)).toEqual(stored);
@@ -73,5 +78,28 @@ describe('push storage representation', () => {
     const restored = restorePush(Object.assign(action, { _lastStepIndex: index }));
     expect(restored.lastStep).toBeUndefined();
     expect(restored).not.toHaveProperty('_lastStepIndex');
+  });
+
+  it('truncates commit summary text without splitting a surrogate pair', () => {
+    expect(clipText('ab😀', 3)).toBe('ab');
+    expect(clipText('ab😀', 4)).toBe('ab😀');
+    expect(clipText('abc', 5)).toBe('abc');
+
+    const action = makePush();
+    action.commitData = [
+      {
+        tree: 't',
+        parent: 'p',
+        author: 'a',
+        committer: 'c',
+        authorEmail: 'a@example.com',
+        committerEmail: 'c@example.com',
+        commitTimestamp: '1',
+        message: `${'m'.repeat(COMMIT_SUMMARY_TEXT_MAX - 1)}😀 tail`,
+      },
+    ];
+    const message = compactPush(action).commitSummary?.head?.message ?? '';
+    expect(message).toHaveLength(COMMIT_SUMMARY_TEXT_MAX - 1);
+    expect(message).not.toMatch(/[\uD800-\uDFFF]/);
   });
 });

@@ -23,6 +23,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, MockInstance } from 'v
 import { assignRoles, getJwks, validateJwt } from '../src/service/passport/jwtUtils';
 import { jwtAuthHandler } from '../src/service/passport/jwtAuthHandler';
 import { JwtConfig, RoleMapping } from '../src/config/generated/config';
+import * as config from '../src/config';
 
 function generateRsaKeyPair() {
   return crypto.generateKeyPairSync('rsa', {
@@ -272,6 +273,52 @@ describe('JWT', () => {
       req.isAuthenticated.mockReturnValue(true);
       await jwtAuthHandler()(req, res, next);
       expect(next).toHaveBeenCalledOnce();
+    });
+
+    describe('when JWT API authentication is disabled', () => {
+      it('should return 401 for an unauthenticated request', async () => {
+        req.method = 'GET';
+        req.isAuthenticated.mockReturnValue(false);
+        await jwtAuthHandler()(req, res, next);
+
+        expect(next).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(401);
+        expect(res.send).toHaveBeenCalledWith({ message: 'Not logged in' });
+      });
+
+      it('should return 401 when the request has no session support', async () => {
+        req = { method: 'GET', header: vi.fn() };
+        await jwtAuthHandler()(req, res, next);
+
+        expect(next).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(401);
+      });
+
+      it.each(['GET', 'HEAD'])(
+        'should allow anonymous %s when allowAnonymousApiReads is enabled',
+        async (method) => {
+          vi.spyOn(config, 'getAllowAnonymousApiReads').mockReturnValue(true);
+          req.method = method;
+          req.isAuthenticated.mockReturnValue(false);
+          await jwtAuthHandler()(req, res, next);
+
+          expect(next).toHaveBeenCalledOnce();
+          expect(res.status).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(['POST', 'PATCH', 'DELETE'])(
+        'should reject anonymous %s even when allowAnonymousApiReads is enabled',
+        async (method) => {
+          vi.spyOn(config, 'getAllowAnonymousApiReads').mockReturnValue(true);
+          req.method = method;
+          req.isAuthenticated.mockReturnValue(false);
+          await jwtAuthHandler()(req, res, next);
+
+          expect(next).not.toHaveBeenCalled();
+          expect(res.status).toHaveBeenCalledWith(401);
+        },
+      );
     });
 
     it('should return 401 if no token provided', async () => {

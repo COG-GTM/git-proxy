@@ -400,5 +400,85 @@ export const definePushStorageContract = (
         ),
       ).toBe(false);
     });
+
+    describe('push list pages and summaries', () => {
+      const pageIds = ['storage-page-a', 'storage-page-b', 'storage-page-c', 'storage-page-d'];
+      const clearPages = async () => {
+        for (const id of pageIds) await sink.deletePush(id);
+      };
+      beforeEach(clearPages);
+      afterEach(clearPages);
+
+      const writePages = async () => {
+        // a and b share a timestamp so the id tie-break decides their order
+        const timestamps = [300, 300, 200, 100];
+        for (const [i, id] of pageIds.entries()) {
+          const action = makePush(id);
+          action.timestamp = timestamps[i];
+          action.commitData = [
+            {
+              tree: 't',
+              parent: 'p',
+              author: 'Author',
+              committer: 'Committer',
+              authorEmail: 'author@example.com',
+              committerEmail: 'committer@example.com',
+              commitTimestamp: '1700000000',
+              message: `${id} ${'m'.repeat(5000)}`,
+            },
+          ];
+          await sink.writeAudit(action);
+        }
+      };
+      const listIds = (rows: Action[]) =>
+        rows.map((row) => row.id).filter((id) => pageIds.includes(id));
+
+      it('orders newest first with id as tie-break and applies limit and skip', async () => {
+        await writePages();
+        expect(listIds(await sink.getPushes({ url }))).toEqual(pageIds);
+        expect(listIds(await sink.getPushes({ url }, { limit: 2 }))).toEqual(pageIds.slice(0, 2));
+        expect(listIds(await sink.getPushes({ url }, { limit: 2, skip: 2 }))).toEqual(
+          pageIds.slice(2),
+        );
+        expect(listIds(await sink.getPushes({ url }, { skip: 3 }))).toEqual(pageIds.slice(3));
+        expect(await sink.getPushes({ url }, { limit: 2, skip: 10 })).toEqual([]);
+      });
+
+      it('ignores invalid page values the same way on every backend', async () => {
+        await writePages();
+        for (const page of [{ limit: 0 }, { limit: -1, skip: -1 }, { limit: 1.5, skip: 0.5 }]) {
+          expect(listIds(await sink.getPushes({ url }, page))).toEqual(pageIds);
+        }
+      });
+
+      it('pages user profile activity', async () => {
+        await writePages();
+        const firstPage = await sink.getPushesForUserProfile(['author@example.com'], 'nobody', {
+          limit: 3,
+        });
+        expect(listIds(firstPage)).toEqual(pageIds.slice(0, 3));
+        const rest = await sink.getPushesForUserProfile(['author@example.com'], 'nobody', {
+          limit: 3,
+          skip: 3,
+        });
+        expect(listIds(rest)).toEqual(pageIds.slice(3));
+      });
+
+      it('returns a bounded commit summary instead of commit data in list results', async () => {
+        await writePages();
+        for (const row of await sink.getPushes({ url }, { limit: 1 })) {
+          expect(row).not.toHaveProperty('commitData');
+          expect(row.commitSummary?.count).toBe(1);
+          expect(row.commitSummary?.head?.message).toHaveLength(1024);
+          expect(row.commitSummary?.head?.author).toBe('Author');
+        }
+        const [profileRow] = await sink.getPushesForUserProfile(['author@example.com'], 'x', {
+          limit: 1,
+        });
+        expect(profileRow).not.toHaveProperty('commitData');
+        expect(profileRow.commitSummary?.count).toBe(1);
+        expect((await sink.getPush(pageIds[0]))?.commitData).toHaveLength(1);
+      });
+    });
   });
 };

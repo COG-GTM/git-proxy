@@ -104,7 +104,13 @@ describe('File DB - Pushes', () => {
   describe('list projections', () => {
     it('omits steps and diff from list queries but not from the detail view', async () => {
       const projection = vi.fn(() => cursor);
-      const cursor: any = { projection, sort: () => cursor, exec: (cb: any) => cb(null, []) };
+      const cursor: any = {
+        projection,
+        sort: () => cursor,
+        skip: () => cursor,
+        limit: () => cursor,
+        exec: (cb: any) => cb(null, []),
+      };
       vi.spyOn(pushesModule.db, 'find').mockReturnValue(cursor);
       vi.spyOn(pushesModule.db, 'findOne').mockImplementation((_query: any, cb: any) =>
         cb(null, null),

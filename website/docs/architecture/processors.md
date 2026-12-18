@@ -250,9 +250,9 @@ Source: [/src/proxy/processors/push-action/blockForAuth.ts](https://github.com/f
 
 ## `audit`
 
-This action runs after a chain has been executed. It stores in the database the entire `Action` object along with the list of `steps` that the action has gone through and their associated logs or error messages that occurred during processing of the chain.
+This action runs after a chain has been executed. When the pusher was verified and the push ID does not hold another user's approved or pending push, it stores the entire `Action` object under its push ID, along with the list of `steps` the action has gone through and their logs or error messages. Otherwise it stores a separate attempt record under `attempt-<uuid>` with `attemptOf` set to the push ID: it keeps the step names and error messages (truncated) but not `commitData`, diffs, step content or logs, and automatic approval or rejection is skipped for that run. See [Push identity](../configuration/push-identity.md).
 
-Push list and profile activity responses return metadata without processor steps, `lastStep`, or diff content. Use `GET /api/v1/push/:id` to retrieve the full audit record and diff for review. When `lastStep` exactly matches the final entry in `steps`, the database stores a reference and restores `lastStep` on detail reads. A distinct `lastStep` is preserved. Historical diff content and logs remain readable and are not truncated.
+Push list and profile activity responses return metadata without processor steps, `lastStep`, diff content or per-commit `commitData`; each row carries `commitSummary` (commit count and truncated head-commit metadata) instead. Both endpoints are paginated newest first: `limit` defaults to `limits.pushListDefaultPageSize` (100) and is capped at `limits.pushListMaxPageSize` (1000), and `skip` selects later pages. Use `GET /api/v1/push/:id` to retrieve the full audit record and diff for review. When `lastStep` exactly matches the final entry in `steps`, the database stores a reference and restores `lastStep` on detail reads. A distinct `lastStep` is preserved. Historical diff content and logs remain readable and are not truncated.
 
 Note: **`audit` writes all actions** (push, pull, default/unclassified) to the DB.
 

@@ -511,6 +511,158 @@ describe('Push API', () => {
     expect(push.canceled).toBe(false);
   });
 
+  it('should page push lists and return commit summaries instead of commit data', async () => {
+    const second = Object.assign(new Action('', 'push', 'post', 1, TEST_URL), TEST_PUSH, {
+      id: `${TEST_PUSH.id}-page-2`,
+      timestamp: TEST_PUSH.timestamp - 1,
+    });
+    await db.writeAudit({
+      ...TEST_PUSH,
+      commitData: [
+        {
+          tree: 't',
+          parent: 'p',
+          author: 'Author',
+          committer: 'Committer',
+          authorEmail: 'a@example.com',
+          committerEmail: 'c@example.com',
+          commitTimestamp: '1',
+          message: 'x'.repeat(100_000),
+        },
+      ],
+    } as Action);
+    await db.writeAudit(second);
+    try {
+      await loginAsApprover();
+      const list = (query: Record<string, unknown>) =>
+        request(app).get('/api/v1/push').set('Cookie', `${cookie}`).query(query);
+
+      const first = await list({ limit: 1 });
+      expect(first.status).toBe(200);
+      expect(first.body).toHaveLength(1);
+      const next = await list({ limit: 1, skip: 1 });
+      expect(next.body).toHaveLength(1);
+      expect(next.body[0].id).not.toBe(first.body[0].id);
+
+      const all = await list({ limit: 'not-a-number', skip: -1 });
+      expect(all.body.length).toBeLessThanOrEqual(config.getPushListDefaultPageSize());
+      const push = all.body.find((p: Action) => p.id === TEST_PUSH.id);
+      expect(push).not.toHaveProperty('commitData');
+      expect(push.commitSummary).toMatchObject({ count: 1, head: { author: 'Author' } });
+      expect(push.commitSummary.head.message.length).toBeLessThanOrEqual(1024);
+    } finally {
+      await db.deletePush(second.id);
+    }
+  });
+
+  it('should NOT allow approving a recorded push attempt', async () => {
+    const attempt = {
+      ...TEST_PUSH,
+      id: `attempt-${TEST_PUSH.id}`,
+      attemptOf: TEST_PUSH.id,
+      attemptReason: 'protected-record',
+    } as Action;
+    await db.writeAudit(attempt);
+    try {
+      await loginAsApprover();
+      const res = await request(app)
+        .post(`/api/v1/push/${attempt.id}/authorise`)
+        .set('Cookie', `${cookie}`)
+        .set('content-type', 'application/json')
+        .send({
+          params: {
+            attestation: [
+              {
+                label: 'I am happy for this to be pushed to the upstream repository',
+                tooltip: {
+                  text: 'Are you happy for this contribution to be pushed upstream?',
+                  links: [],
+                },
+                checked: true,
+              },
+            ],
+          },
+        });
+      expect(res.status).toBe(409);
+      expect(res.body.message).toContain('recorded push attempt');
+      expect((await db.getPush(attempt.id))?.authorised).toBeFalsy();
+    } finally {
+      await db.deletePush(attempt.id);
+    }
+  });
+
+  it('should answer 409 for an unverified attempt record, which has no pusher', async () => {
+    const attempt = {
+      ...TEST_PUSH,
+      id: `attempt-unverified-${TEST_PUSH.id}`,
+      user: undefined,
+      userEmail: undefined,
+      pusherVerified: false,
+      attemptOf: TEST_PUSH.id,
+      attemptReason: 'unverified-pusher',
+    } as unknown as Action;
+    await db.writeAudit(attempt);
+    try {
+      await loginAsApprover();
+      const rejected = await request(app)
+        .post(`/api/v1/push/${attempt.id}/reject`)
+        .set('Cookie', `${cookie}`)
+        .send({ reason: 'not wanted' });
+      expect(rejected.status).toBe(409);
+      const approved = await request(app)
+        .post(`/api/v1/push/${attempt.id}/authorise`)
+        .set('Cookie', `${cookie}`)
+        .send({
+          params: {
+            attestation: [
+              {
+                label: 'I am happy for this to be pushed to the upstream repository',
+                tooltip: {
+                  text: 'Are you happy for this contribution to be pushed upstream?',
+                  links: [],
+                },
+                checked: true,
+              },
+            ],
+          },
+        });
+      expect(approved.status).toBe(409);
+    } finally {
+      await db.deletePush(attempt.id);
+    }
+  });
+
+  it('should NOT allow rejecting or canceling a recorded push attempt', async () => {
+    const attempt = {
+      ...TEST_PUSH,
+      id: `attempt-${TEST_PUSH.id}`,
+      attemptOf: TEST_PUSH.id,
+      attemptReason: 'protected-record',
+    } as Action;
+    await db.writeAudit(attempt);
+    try {
+      await loginAsApprover();
+      const rejected = await request(app)
+        .post(`/api/v1/push/${attempt.id}/reject`)
+        .set('Cookie', `${cookie}`)
+        .send({ reason: 'not wanted' });
+      expect(rejected.status).toBe(409);
+      expect(rejected.body.message).toContain('cannot be rejected');
+
+      const canceled = await request(app)
+        .post(`/api/v1/push/${attempt.id}/cancel`)
+        .set('Cookie', `${cookie}`);
+      expect(canceled.status).toBe(409);
+      expect(canceled.body.message).toContain('cannot be canceled');
+
+      const stored = await db.getPush(attempt.id);
+      expect(stored?.rejected).toBeFalsy();
+      expect(stored?.canceled).toBeFalsy();
+    } finally {
+      await db.deletePush(attempt.id);
+    }
+  });
+
   it('should admit filter options when fetching pushes', async () => {
     const testPush = { ...TEST_PUSH };
     testPush.error = true;

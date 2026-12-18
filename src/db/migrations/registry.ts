@@ -19,10 +19,12 @@ import { populateRepoDates } from './populateRepoDates';
 import { refactorLegacyPushIds } from './refactorLegacyPushIds';
 import { gitAccountToScmIdentities } from './gitAccountToScmIdentities';
 import { repositoryActivity } from './repositoryActivity';
+import { pushCommitSummary } from './pushCommitSummary';
 
 export const migrations: Migration[] = [
   populateRepoDates,
   refactorLegacyPushIds,
   gitAccountToScmIdentities,
   repositoryActivity,
+  pushCommitSummary,
 ];

@@ -52,12 +52,42 @@ const getPushesDefaultFilters: Record<string, boolean> = {
   rejected: false,
 };
 
+/** Page size requested from push list endpoints; the server caps it at `limits.pushListMaxPageSize`. */
+export const PUSH_LIST_PAGE_SIZE = 500;
+/** Upper bound on pages read for one list, so a server that ignores `skip` cannot loop forever. */
+const PUSH_LIST_MAX_PAGES = 1000;
+
+/**
+ * Reads a paginated push list endpoint page by page until a page brings no new rows. Rows
+ * already seen (shifted by concurrent inserts) are dropped, so the result has no duplicates.
+ * @param {URL} url endpoint URL including any filters
+ * @return {Promise<PushActionView[]>} all rows, newest first
+ */
+const fetchAllPushPages = async (url: URL): Promise<PushActionView[]> => {
+  const rows: PushActionView[] = [];
+  const seen = new Set<string>();
+  let skip = 0;
+  for (let page = 0; page < PUSH_LIST_MAX_PAGES; page++) {
+    url.searchParams.set('limit', String(PUSH_LIST_PAGE_SIZE));
+    url.searchParams.set('skip', String(skip));
+    const response = await axios<PushActionView[]>(url.toString(), getAxiosConfig());
+    const batch = Array.isArray(response.data) ? response.data : [];
+    const fresh = batch.filter((push) => !seen.has(push.id));
+    if (fresh.length === 0) break;
+    for (const push of fresh) {
+      seen.add(push.id);
+      rows.push(push);
+    }
+    skip += batch.length;
+  }
+  return rows;
+};
+
 const getUserActivity = async (username: string): Promise<ServiceResult<PushActionView[]>> => {
   const apiV1Base = await getApiV1BaseUrl();
   const path = `${apiV1Base}/user/${encodeURIComponent(username)}/activity`;
   try {
-    const response = await axios<Action[]>(path, getAxiosConfig());
-    return successResult(response.data as unknown as PushActionView[]);
+    return successResult(await fetchAllPushPages(new URL(path)));
   } catch (error: unknown) {
     return errorResult(error, 'Failed to load user activity');
   }
@@ -85,8 +115,7 @@ const getPushes = async (query?: GetPushesQuery): Promise<ServiceResult<PushActi
   }
 
   try {
-    const response = await axios<Action[]>(url.toString(), getAxiosConfig());
-    return successResult(response.data as unknown as PushActionView[]);
+    return successResult(await fetchAllPushPages(url));
   } catch (error: unknown) {
     return errorResult(error, 'Failed to load pushes');
   }

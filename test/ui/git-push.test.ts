@@ -168,7 +168,7 @@ describe('git-push service', () => {
       expect(result.success).toBe(true);
       expect(result.data).toEqual(pushesData);
       expect(axiosMock).toHaveBeenCalledWith(
-        'http://localhost:8080/api/v1/push?blocked=true&canceled=false&authorised=false&rejected=false',
+        'http://localhost:8080/api/v1/push?blocked=true&canceled=false&authorised=false&rejected=false&limit=500&skip=0',
         expect.any(Object),
       );
     });
@@ -188,9 +188,41 @@ describe('git-push service', () => {
       expect(result.success).toBe(true);
       expect(result.data).toEqual(pushesData);
       expect(axiosMock).toHaveBeenCalledWith(
-        'http://localhost:8080/api/v1/push?blocked=false&canceled=true&authorised=true&rejected=false',
+        'http://localhost:8080/api/v1/push?blocked=false&canceled=true&authorised=true&rejected=false&limit=500&skip=0',
         expect.any(Object),
       );
+    });
+
+    it('reads every page until a page brings no new rows', async () => {
+      const page = (from: number, count: number) =>
+        Array.from({ length: count }, (_, i) => ({ id: `push-${from + i}`, steps: [] }));
+      axiosMock
+        .mockResolvedValueOnce({ data: page(0, 500) })
+        .mockResolvedValueOnce({ data: [...page(499, 1), ...page(500, 200)] })
+        .mockResolvedValueOnce({ data: [] });
+
+      const result = await getPushes();
+
+      expect(result.success).toBe(true);
+      expect(result.data).toHaveLength(700);
+      expect(new Set(result.data!.map((p) => p.id)).size).toBe(700);
+      expect(axiosMock.mock.calls.map(([u]) => new URL(u).searchParams.get('skip'))).toEqual([
+        '0',
+        '500',
+        '701',
+      ]);
+      expect(
+        axiosMock.mock.calls.every(([u]) => new URL(u).searchParams.get('limit') === '500'),
+      ).toBe(true);
+    });
+
+    it('stops when a server ignores skip and repeats the same page', async () => {
+      axiosMock.mockResolvedValue({ data: [{ id: 'push-1', steps: [] }] });
+
+      const result = await getPushes();
+
+      expect(result.data).toEqual([{ id: 'push-1', steps: [] }]);
+      expect(axiosMock).toHaveBeenCalledTimes(2);
     });
 
     it('returns error result when getPushes fails', async () => {

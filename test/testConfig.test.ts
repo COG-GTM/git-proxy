@@ -57,6 +57,10 @@ describe('default configuration', () => {
     expect(config.getPrivateOrganizations()).toEqual(defaultSettings.privateOrganizations);
     expect(config.getUIRouteAuth()).toEqual(defaultSettings.uiRouteAuth);
     expect(config.getMaxPackExpansionRatio()).toBe(defaultSettings.limits.maxPackExpansionRatio);
+    expect(config.getPushListDefaultPageSize()).toBe(
+      defaultSettings.limits.pushListDefaultPageSize,
+    );
+    expect(config.getPushListMaxPageSize()).toBe(defaultSettings.limits.pushListMaxPageSize);
     expect(config.getMaxPackObjects()).toBe(defaultSettings.limits.maxPackObjects);
   });
 });
@@ -207,6 +211,32 @@ describe('user configuration', () => {
     expect(config.getMaxPackObjects()).toBe(100_000);
   });
 
+  it('should override push list page sizes and cap the default at the maximum', async () => {
+    fs.writeFileSync(
+      tempUserFile,
+      JSON.stringify({ limits: { pushListDefaultPageSize: 500, pushListMaxPageSize: 200 } }),
+    );
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    expect(config.getPushListMaxPageSize()).toBe(200);
+    expect(config.getPushListDefaultPageSize()).toBe(200);
+  });
+
+  it('should fall back when push list page sizes are invalid', async () => {
+    fs.writeFileSync(
+      tempUserFile,
+      JSON.stringify({ limits: { pushListDefaultPageSize: 0, pushListMaxPageSize: 2.5 } }),
+    );
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    expect(config.getPushListMaxPageSize()).toBe(1000);
+    expect(config.getPushListDefaultPageSize()).toBe(100);
+  });
+
   it('should override default settings for attestation config', async () => {
     const user = {
       attestationConfig: {
@@ -327,6 +357,93 @@ describe('user configuration', () => {
     config.invalidateCache();
 
     expect(config.getCookieSecret()).toBe('test-cookie-secret');
+  });
+
+  it('should reject the published default cookieSecret from the config file', async () => {
+    delete process.env.GIT_PROXY_COOKIE_SECRET;
+    fs.writeFileSync(tempUserFile, JSON.stringify({ cookieSecret: 'cookie secret' }));
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    expect(() => config.getCookieSecret()).toThrow(/published default/);
+  });
+
+  it('should reject the published default cookieSecret from GIT_PROXY_COOKIE_SECRET', async () => {
+    fs.writeFileSync(tempUserFile, '{}');
+    process.env.GIT_PROXY_COOKIE_SECRET = 'cookie secret';
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    expect(() => config.getCookieSecret()).toThrow(/published default/);
+  });
+
+  it('should reject the published default cookieSecret inside a list of secrets', async () => {
+    delete process.env.GIT_PROXY_COOKIE_SECRET;
+    fs.writeFileSync(
+      tempUserFile,
+      JSON.stringify({ cookieSecret: ['a-new-random-secret', 'cookie secret'] }),
+    );
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    expect(() => config.getCookieSecret()).toThrow(/published default/);
+  });
+
+  it('should generate a stable random cookieSecret when none is configured', async () => {
+    delete process.env.GIT_PROXY_COOKIE_SECRET;
+    fs.writeFileSync(tempUserFile, '{}');
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    const secret = config.getCookieSecret();
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(config.getCookieSecret()).toBe(secret);
+    expect(warnSpy.mock.calls.flat().join('\n')).toContain('cookieSecret is not set');
+    warnSpy.mockRestore();
+  });
+
+  it('should use secure defaults for the auth and session settings', async () => {
+    fs.writeFileSync(tempUserFile, '{}');
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    expect(config.getTrustProxy()).toBe(0);
+    expect(config.getAllowAnonymousApiReads()).toBe(false);
+    expect(config.getSessionCookieSameSite()).toBe('lax');
+    expect(config.getLoginRateLimit()).toEqual({ windowMs: 900000, limit: 10 });
+  });
+
+  it('should override the auth and session settings from the config file', async () => {
+    const user = {
+      trustProxy: 2,
+      allowAnonymousApiReads: true,
+      sessionCookieSameSite: 'strict',
+      loginRateLimit: { windowMs: 60000, limit: 3 },
+    };
+    fs.writeFileSync(tempUserFile, JSON.stringify(user));
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    expect(config.getTrustProxy()).toBe(2);
+    expect(config.getAllowAnonymousApiReads()).toBe(true);
+    expect(config.getSessionCookieSameSite()).toBe('strict');
+    expect(config.getLoginRateLimit()).toEqual(user.loginRateLimit);
+  });
+
+  it('should reject a negative trustProxy', async () => {
+    fs.writeFileSync(tempUserFile, JSON.stringify({ trustProxy: -1 }));
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    expect(() => config.getTrustProxy()).toThrow(/non-negative integer/);
   });
 
   it.each([

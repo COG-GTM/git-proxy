@@ -139,6 +139,22 @@ export type CommitData = {
   message: string;
 };
 
+/**
+ * Bounded, list-safe digest of `commitData`. Written alongside every stored push so list
+ * and profile queries can show the head commit and commit count without loading commit bodies.
+ */
+export type CommitSummary = {
+  count: number;
+  head?: Omit<CommitData, 'tree' | 'parent'>;
+};
+
+/**
+ * Why a chain run was audited as a separate attempt record rather than under its push ID:
+ * the pusher was never verified, or the push ID already holds an approved/pending record
+ * that belongs to a different verified pusher.
+ */
+export type AttemptReason = 'unverified-pusher' | 'protected-record';
+
 export type PackMeta = {
   sig: string;
   version: number;

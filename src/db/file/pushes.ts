@@ -18,7 +18,8 @@ import _ from 'lodash';
 import Datastore from '@seald-io/nedb';
 import { Action } from '../../proxy/actions/Action';
 import { toClass } from '../helper';
-import { PushQuery, RepoPushRollupsByCanonicalUrl } from '../types';
+import { PushPage, PushQuery, RepoPushRollupsByCanonicalUrl } from '../types';
+import { pushListSort, resolvePushPage } from '../pushPage';
 import { pushListProjection } from '../pushProjection';
 import { compactPush, restorePush } from '../pushStorage';
 import {
@@ -89,51 +90,36 @@ const defaultPushQuery: Partial<PushQuery> = {
   type: 'push',
 };
 
-export const getPushes = (query: Partial<PushQuery>): Promise<Action[]> => {
-  if (!query) query = defaultPushQuery;
+const findPushList = (filter: Record<string, unknown>, page?: PushPage): Promise<Action[]> => {
+  const { limit, skip } = resolvePushPage(page);
   return new Promise((resolve, reject) => {
-    db.find(query)
-      .projection(pushListProjection)
-      .sort({ timestamp: -1 })
-      .exec((err, docs) => {
-        // ignore for code coverage as neDB rarely returns errors even for an invalid query
-        /* istanbul ignore if */
-        if (err) {
-          reject(err);
-        } else {
-          resolve(
-            _.chain(docs)
-              .map((x) => toClass(x, Action.prototype))
-              .value(),
-          );
-        }
-      });
+    let cursor = db.find(filter).projection(pushListProjection).sort(pushListSort).skip(skip);
+    if (limit !== undefined) cursor = cursor.limit(limit);
+    cursor.exec((err, docs) => {
+      // ignore for code coverage as neDB rarely returns errors even for an invalid query
+      /* istanbul ignore if */
+      if (err) {
+        reject(err);
+      } else {
+        resolve(
+          _.chain(docs)
+            .map((x) => toClass(x, Action.prototype))
+            .value(),
+        );
+      }
+    });
   });
 };
+
+export const getPushes = (query: Partial<PushQuery>, page?: PushPage): Promise<Action[]> =>
+  findPushList(query ?? defaultPushQuery, page);
 
 export const getPushesForUserProfile = (
   emailVariants: string[],
   profileUsername: string,
-): Promise<Action[]> => {
-  const filter = buildUserProfilePushFilter(emailVariants, profileUsername);
-  return new Promise((resolve, reject) => {
-    db.find(filter)
-      .projection(pushListProjection)
-      .sort({ timestamp: -1 })
-      .exec((err, docs) => {
-        /* istanbul ignore if */
-        if (err) {
-          reject(err);
-        } else {
-          resolve(
-            _.chain(docs)
-              .map((x) => toClass(x, Action.prototype))
-              .value(),
-          );
-        }
-      });
-  });
-};
+  page?: PushPage,
+): Promise<Action[]> =>
+  findPushList(buildUserProfilePushFilter(emailVariants, profileUsername), page);
 
 export const getPush = async (id: string): Promise<Action | null> => {
   return new Promise<Action | null>((resolve, reject) => {

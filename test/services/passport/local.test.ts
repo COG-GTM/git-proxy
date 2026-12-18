@@ -15,83 +15,190 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import bcrypt from 'bcryptjs';
+
+type DbStub = {
+  findUser: ReturnType<typeof vi.fn>;
+  createUser: ReturnType<typeof vi.fn>;
+  updateUser: ReturnType<typeof vi.fn>;
+};
+
+const makeDbStub = (users: Record<string, Record<string, unknown>> = {}): DbStub => ({
+  findUser: vi.fn().mockImplementation(async (username: string) => users[username] ?? null),
+  createUser: vi.fn().mockResolvedValue(undefined),
+  updateUser: vi.fn().mockResolvedValue(undefined),
+});
 
 describe('local auth defaults', () => {
   const originalNodeEnv = process.env.NODE_ENV;
+  const originalAdminPassword = process.env.GIT_PROXY_ADMIN_PASSWORD;
+  let logSpy: ReturnType<typeof vi.spyOn>;
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+
+  const loadLocal = async (dbStub: DbStub) => {
+    vi.doMock('../../../src/db', () => dbStub);
+    return import('../../../src/service/passport/local');
+  };
 
   beforeEach(() => {
     vi.resetModules();
+    delete process.env.GIT_PROXY_ADMIN_PASSWORD;
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.clearAllMocks();
     vi.resetModules();
     process.env.NODE_ENV = originalNodeEnv;
+    if (originalAdminPassword === undefined) {
+      delete process.env.GIT_PROXY_ADMIN_PASSWORD;
+    } else {
+      process.env.GIT_PROXY_ADMIN_PASSWORD = originalAdminPassword;
+    }
   });
 
-  it('creates default local users in production and marks them for password change', async () => {
+  it.each(['production', undefined, 'staging'])(
+    'creates only the admin account with a random password when NODE_ENV=%s',
+    async (nodeEnv) => {
+      if (nodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = nodeEnv;
+      }
+      const dbStub = makeDbStub();
+      const { createDefaultAdmin } = await loadLocal(dbStub);
+
+      await createDefaultAdmin();
+
+      expect(dbStub.createUser).toHaveBeenCalledTimes(1);
+      const [username, password, email, isAdmin, oidcId, mustChangePassword] =
+        dbStub.createUser.mock.calls[0];
+      expect(username).toBe('admin');
+      expect(password).not.toBe('admin');
+      expect(password.length).toBeGreaterThanOrEqual(20);
+      expect(email).toBe('admin@place.com');
+      expect(isAdmin).toBe(true);
+      expect(oidcId).toBe('');
+      expect(mustChangePassword).toBe(true);
+      expect(dbStub.createUser).not.toHaveBeenCalledWith(
+        'user',
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+      );
+      // The generated password is shown once so the operator can sign in.
+      expect(logSpy.mock.calls.flat().join('\n')).toContain(password);
+    },
+  );
+
+  it('generates a different admin password on every bootstrap', async () => {
     process.env.NODE_ENV = 'production';
+    const first = makeDbStub();
+    await (await loadLocal(first)).createDefaultAdmin();
+    vi.resetModules();
+    const second = makeDbStub();
+    await (await loadLocal(second)).createDefaultAdmin();
 
-    const dbStub = {
-      findUser: vi.fn().mockResolvedValue(null),
-      createUser: vi.fn().mockResolvedValue(undefined),
-    };
-    vi.doMock('../../../src/db', () => dbStub);
+    expect(first.createUser.mock.calls[0][1]).not.toBe(second.createUser.mock.calls[0][1]);
+  });
 
-    const { createDefaultAdmin } = await import('../../../src/service/passport/local');
+  it('uses GIT_PROXY_ADMIN_PASSWORD for the bootstrap admin and does not log it', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.GIT_PROXY_ADMIN_PASSWORD = 'operator-chosen-pass';
+    const dbStub = makeDbStub();
+    const { createDefaultAdmin } = await loadLocal(dbStub);
+
     await createDefaultAdmin();
 
-    expect(dbStub.findUser).toHaveBeenCalledWith('admin');
-    expect(dbStub.findUser).toHaveBeenCalledWith('user');
     expect(dbStub.createUser).toHaveBeenCalledWith(
       'admin',
-      'admin',
+      'operator-chosen-pass',
       'admin@place.com',
       true,
       '',
       true,
     );
-    expect(dbStub.createUser).toHaveBeenCalledWith(
-      'user',
-      'user',
-      'user@place.com',
-      false,
-      '',
-      true,
-    );
+    expect(logSpy.mock.calls.flat().join('\n')).not.toContain('operator-chosen-pass');
   });
 
-  it('creates default local users outside production when missing', async () => {
-    process.env.NODE_ENV = 'test';
+  it.each(['admin', 'short', ' '.repeat(10)])(
+    'rejects a weak or published GIT_PROXY_ADMIN_PASSWORD (%s)',
+    async (weakPassword) => {
+      process.env.NODE_ENV = 'production';
+      process.env.GIT_PROXY_ADMIN_PASSWORD = weakPassword;
+      const dbStub = makeDbStub();
+      const { createDefaultAdmin } = await loadLocal(dbStub);
 
-    const dbStub = {
-      findUser: vi.fn().mockResolvedValue(null),
-      createUser: vi.fn().mockResolvedValue(undefined),
-    };
-    vi.doMock('../../../src/db', () => dbStub);
+      await expect(createDefaultAdmin()).rejects.toThrow(/GIT_PROXY_ADMIN_PASSWORD/);
+      expect(dbStub.createUser).not.toHaveBeenCalled();
+    },
+  );
 
-    const { createDefaultAdmin } = await import('../../../src/service/passport/local');
+  it('does not recreate or change an existing admin with a non-default password', async () => {
+    process.env.NODE_ENV = 'production';
+    const dbStub = makeDbStub({
+      admin: { username: 'admin', password: await bcrypt.hash('a-real-password', 4) },
+    });
+    const { createDefaultAdmin } = await loadLocal(dbStub);
+
     await createDefaultAdmin();
 
-    expect(dbStub.findUser).toHaveBeenCalledWith('admin');
-    expect(dbStub.findUser).toHaveBeenCalledWith('user');
-    expect(dbStub.createUser).toHaveBeenCalledWith(
-      'admin',
-      'admin',
-      'admin@place.com',
-      true,
-      '',
-      false,
-    );
-    expect(dbStub.createUser).toHaveBeenCalledWith(
-      'user',
-      'user',
-      'user@place.com',
-      false,
-      '',
-      false,
-    );
+    expect(dbStub.createUser).not.toHaveBeenCalled();
+    expect(dbStub.updateUser).not.toHaveBeenCalled();
   });
+
+  it('rotates published default passwords left by earlier releases and logs the reset', async () => {
+    process.env.NODE_ENV = 'production';
+    const dbStub = makeDbStub({
+      admin: { username: 'admin', password: await bcrypt.hash('admin', 4) },
+      user: { username: 'user', password: await bcrypt.hash('user', 4) },
+    });
+    const { createDefaultAdmin } = await loadLocal(dbStub);
+
+    await createDefaultAdmin();
+
+    expect(dbStub.createUser).not.toHaveBeenCalled();
+    expect(dbStub.updateUser).toHaveBeenCalledTimes(2);
+    for (const [update] of dbStub.updateUser.mock.calls) {
+      expect(update.mustChangePassword).toBe(true);
+      expect(await bcrypt.compare(update.username, update.password)).toBe(false);
+    }
+    const warnings = warnSpy.mock.calls.flat().join('\n');
+    expect(warnings).toContain('account "admin" still had its published default password');
+    expect(warnings).toContain('account "user" still had its published default password');
+  });
+
+  it.each(['test', 'development'])(
+    'creates the documented admin and user accounts when NODE_ENV=%s',
+    async (nodeEnv) => {
+      process.env.NODE_ENV = nodeEnv;
+      const dbStub = makeDbStub();
+      const { createDefaultAdmin } = await loadLocal(dbStub);
+
+      await createDefaultAdmin();
+
+      expect(dbStub.createUser).toHaveBeenCalledWith(
+        'admin',
+        'admin',
+        'admin@place.com',
+        true,
+        '',
+        false,
+      );
+      expect(dbStub.createUser).toHaveBeenCalledWith(
+        'user',
+        'user',
+        'user@place.com',
+        false,
+        '',
+        false,
+      );
+    },
+  );
 });
 
 describe('local auth login hardening', () => {
@@ -103,45 +210,19 @@ describe('local auth login hardening', () => {
         done: (err: unknown, user?: unknown, info?: unknown) => void,
       ) => Promise<void>)
     | undefined;
+  let warnSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(() => {
-    vi.resetModules();
-    verifyCallback = undefined;
-  });
-
-  afterEach(() => {
-    vi.clearAllMocks();
-    vi.resetModules();
-    process.env.NODE_ENV = originalNodeEnv;
-  });
-
-  it('marks default-credential logins for password change in production', async () => {
-    process.env.NODE_ENV = 'production';
-
-    vi.doMock('bcryptjs', () => ({
-      default: {
-        compare: vi.fn().mockResolvedValue(true),
-      },
-    }));
-
-    const dbStub = {
-      findUser: vi.fn().mockResolvedValue({
+  const configureWithUser = async (storedPassword: string) => {
+    const dbStub = makeDbStub({
+      admin: {
         username: 'admin',
-        password: 'hashed-admin',
+        password: await bcrypt.hash(storedPassword, 4),
         email: 'admin@place.com',
         scmIdentities: {},
         admin: true,
         mustChangePassword: false,
-      }),
-      createUser: vi.fn(),
-      updateUser: vi.fn().mockResolvedValue(undefined),
-    };
-    const passportStub = {
-      use: vi.fn(),
-      serializeUser: vi.fn(),
-      deserializeUser: vi.fn(),
-    };
-
+      },
+    });
     vi.doMock('../../../src/db', () => dbStub);
     vi.doMock('passport-local', () => ({
       Strategy: class {
@@ -158,20 +239,67 @@ describe('local auth login hardening', () => {
     }));
 
     const { configure } = await import('../../../src/service/passport/local');
-    await configure(passportStub as any);
-
+    await configure({ use: vi.fn(), serializeUser: vi.fn(), deserializeUser: vi.fn() } as any);
     expect(verifyCallback).toBeDefined();
+    return dbStub;
+  };
+
+  beforeEach(() => {
+    vi.resetModules();
+    verifyCallback = undefined;
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    vi.resetModules();
+    process.env.NODE_ENV = originalNodeEnv;
+  });
+
+  it('rejects the published admin/admin credentials outside development/test and logs it', async () => {
+    process.env.NODE_ENV = 'production';
+    await configureWithUser('admin');
+
     const done = vi.fn();
     await verifyCallback!('admin', 'admin', done);
 
-    expect(dbStub.findUser).toHaveBeenCalledWith('admin');
-    expect(dbStub.updateUser).toHaveBeenCalledWith({
-      username: 'admin',
-      mustChangePassword: true,
-    });
-    expect(done).toHaveBeenCalledTimes(1);
-    const [_err, user, info] = done.mock.calls[0];
+    expect(done).toHaveBeenCalledWith(null, undefined, { message: 'Incorrect password.' });
+    expect(warnSpy.mock.calls.flat().join('\n')).toContain(
+      'rejected login with a published default password, username=admin',
+    );
+  });
+
+  it('accepts a correct non-default password outside development/test', async () => {
+    process.env.NODE_ENV = 'production';
+    await configureWithUser('a-real-password');
+
+    const done = vi.fn();
+    await verifyCallback!('admin', 'a-real-password', done);
+
+    const [err, user, info] = done.mock.calls[0];
+    expect(err).toBeNull();
     expect(info).toBeUndefined();
-    expect((user as { mustChangePassword?: boolean }).mustChangePassword).toBe(true);
+    expect((user as { username: string }).username).toBe('admin');
+  });
+
+  it('rejects an incorrect password', async () => {
+    process.env.NODE_ENV = 'production';
+    await configureWithUser('a-real-password');
+
+    const done = vi.fn();
+    await verifyCallback!('admin', 'wrong-password', done);
+
+    expect(done).toHaveBeenCalledWith(null, undefined, { message: 'Incorrect password.' });
+  });
+
+  it('still accepts admin/admin in the test environment', async () => {
+    process.env.NODE_ENV = 'test';
+    await configureWithUser('admin');
+
+    const done = vi.fn();
+    await verifyCallback!('admin', 'admin', done);
+
+    expect((done.mock.calls[0][1] as { username: string }).username).toBe('admin');
   });
 });

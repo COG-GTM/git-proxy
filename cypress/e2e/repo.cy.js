@@ -28,10 +28,9 @@ describe('Repo', () => {
       cy.visit('/dashboard/repo');
     });
 
-    it('Prevents anonymous users from adding repos', () => {
-      cy.get('[data-testid="repo-list-view"]')
-        .find('[data-testid="add-repo-button"]')
-        .should('not.exist');
+    it('Sends anonymous users to the login page', () => {
+      cy.url().should('include', '/login');
+      cy.get('[data-testid="add-repo-button"]').should('not.exist');
     });
   });
 

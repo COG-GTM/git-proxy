@@ -18,7 +18,13 @@ import { createHash } from 'crypto';
 
 import { processGitURLForNameAndOrg, processUrlPath } from '../routes/helper';
 import { Step } from './Step';
-import { CompletedAttestation, CommitData, Rejection } from '../processors/types';
+import {
+  AttemptReason,
+  CommitData,
+  CommitSummary,
+  CompletedAttestation,
+  Rejection,
+} from '../processors/types';
 import { TagData, PullData } from '../../types/models';
 
 export enum RequestType {
@@ -95,6 +101,8 @@ class Action {
   autoApproved: boolean = false;
   autoRejected: boolean = false;
   commitData?: CommitData[] = [];
+  /** Derived from `commitData` when the push is stored; returned by list queries instead of it. */
+  commitSummary?: CommitSummary;
   commitFrom?: string;
   commitTo?: string;
   readonly diff?: string;
@@ -107,6 +115,10 @@ class Action {
   pusherVerified?: boolean;
   attestation?: CompletedAttestation;
   rejection?: Rejection;
+  /** Set on attempt records: the push ID the request would have been recorded under. */
+  attemptOf?: string;
+  /** Why the request was recorded as a separate attempt instead of under `attemptOf`. */
+  attemptReason?: AttemptReason;
   lastStep?: Step;
   proxyGitPath?: string;
   tags?: string[]; // legacy records can contain multiple tags
