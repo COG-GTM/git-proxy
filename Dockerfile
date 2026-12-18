@@ -1,4 +1,4 @@
-FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS builder
+FROM node:24@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624 AS builder
 
 USER root
 
@@ -16,12 +16,12 @@ RUN npm run build-ui \
   && cp config.schema.json dist/ \
   && npm prune --omit=dev
 
-FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS production
+FROM node:24@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624 AS production
 
 WORKDIR /app
 
 # Install deps and create data dirs once
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git tini \
+RUN apt-get update && apt-get install -y --no-install-recommends git tini \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app/.data /app/.tmp /app/.remote \
     && chown 1000:1000 /app /app/.data /app/.tmp /app/.remote
