@@ -32,11 +32,11 @@ The `ID` for your push corresponds to the last part of the URL. It is a hash of 
 
 #### 2. Authenticate with the API
 
-Use the default & auto-generated GitProxy username & password credentials to obtain a cookie. The cookie value is saved to a file (`git-proxy-cookie`):
+Use the `admin` account to obtain a cookie. Outside `NODE_ENV=development`/`test`, the only seeded account is `admin`, with the password from `GIT_PROXY_ADMIN_PASSWORD` or a random password printed once to the service log on first start. It must be changed on first login. The cookie value is saved to a file (`git-proxy-cookie`):
 
 ```bash
 curl -H "Content-Type: application/json" -c git-proxy-cookie -X POST \
-  -d '{"username":"admin","password":"admin"}' http://localhost:8080/auth/login
+  -d '{"username":"admin","password":"<admin password>"}' http://localhost:8080/api/auth/login
 ```
 
 #### 3. Retrieve push with `ID` from database
@@ -99,10 +99,10 @@ The `ID` for your push corresponds to the last part of the URL:
 
 #### 2. Authenticate with the CLI
 
-Use the default & auto-generated GitProxy username & password credentials to authenticate and obtain a cookie. The cookie value is saved to a file (`git-proxy-cookie`):
+Use the `admin` account to authenticate and obtain a cookie. Outside `NODE_ENV=development`/`test`, the only seeded account is `admin`, with the password from `GIT_PROXY_ADMIN_PASSWORD` or a random password printed once to the service log on first start. It must be changed on first login. The cookie value is saved to a file (`git-proxy-cookie`):
 
 ```bash
-$ npx -- @finos/git-proxy-cli login --username admin --password admin
+$ npx -- @finos/git-proxy-cli login --username admin --password '<admin password>'
 Login "admin" <admin@place.com> (admin): OK
 ```
 
@@ -161,8 +161,10 @@ Fill in the form using the following credentials:
 
 ```
 Username: admin
-Password: admin
+Password: <admin password>
 ```
+
+Outside `NODE_ENV=development`/`test`, the only seeded account is `admin`, with the password from `GIT_PROXY_ADMIN_PASSWORD` or a random password printed once to the service log on first start. It must be changed on first login.
 
 Once submitted, you should be logged in as administrator 💪
 

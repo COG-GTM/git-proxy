@@ -73,7 +73,7 @@ Cypress.Commands.add('logout', () => {
 });
 
 Cypress.Commands.add('getCSRFToken', () => {
-  return cy.request('GET', `${getApiBaseUrl()}/api/v1/repo`).then((res) => {
+  return cy.request('GET', `${getApiBaseUrl()}/api/auth/config`).then((res) => {
     let cookies = res.headers['set-cookie'];
 
     if (typeof cookies === 'string') {

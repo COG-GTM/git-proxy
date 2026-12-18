@@ -16,8 +16,9 @@
 
 import express, { Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { getPassport, authStrategies } from '../passport';
-import { getAuthMethods, getUIHost, getUIPort } from '../../config';
+import { getAuthMethods, getLoginRateLimit, getUIHost, getUIPort } from '../../config';
 
 import * as db from '../../db';
 import * as passportLocal from '../passport/local';
@@ -31,6 +32,27 @@ import { getProviderByName } from '../../proxy/processors/push-action/tokenIdent
 
 const router = express.Router();
 const passport = getPassport();
+
+// Counts failed logins per client address and username. The client address comes from the
+// socket unless trustProxy is configured, so forged X-Forwarded-For headers do not reset it.
+export const loginLimiter = rateLimit({
+  ...getLoginRateLimit(),
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => {
+    const username = typeof req.body?.username === 'string' ? req.body.username : '';
+    return `${ipKeyGenerator(req.ip ?? '')}:${username.toLowerCase()}`;
+  },
+  handler: (req: Request, res: Response, _next: NextFunction, options) => {
+    console.warn(
+      `service.routes.auth.login: too many failed login attempts, ip=${req.ip} username=${JSON.stringify(req.body?.username ?? '')}`,
+    );
+    res.status(options.statusCode).send({
+      message: 'Too many failed login attempts, please try again later',
+    });
+  },
+});
 
 const PASSWORD_MIN_LENGTH = 8;
 const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
@@ -129,6 +151,7 @@ router.get('/config', (req, res) => {
 // TODO: if providing separate auth methods, inform the frontend so it has relevant UI elements and appropriate client-side behavior
 router.post(
   '/login',
+  loginLimiter,
   (req: Request, res: Response, next: NextFunction) => {
     const authType = getLoginStrategy();
     if (authType === null) {

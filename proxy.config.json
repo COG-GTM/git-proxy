@@ -1,6 +1,8 @@
 {
-  "cookieSecret": "cookie secret",
   "sessionMaxAgeHours": 12,
+  "sessionCookieSameSite": "lax",
+  "trustProxy": 0,
+  "allowAnonymousApiReads": false,
   "serverPort": 8000,
   "httpsServerPort": 8443,
   "uiHost": "http://localhost",
@@ -9,6 +11,10 @@
   "rateLimit": {
     "windowMs": 60000,
     "limit": 1000
+  },
+  "loginRateLimit": {
+    "windowMs": 900000,
+    "limit": 10
   },
   "tempPassword": {
     "sendEmail": false,

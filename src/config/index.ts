@@ -14,10 +14,19 @@
  * limitations under the License.
  */
 
+import { randomBytes } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 
 import defaultSettings from '../../proxy.config.json';
-import { GitProxyConfig, Convert, SCMProvider, AdConfig, OidcConfig } from './generated/config';
+import {
+  GitProxyConfig,
+  Convert,
+  SCMProvider,
+  AdConfig,
+  OidcConfig,
+  LoginRateLimit,
+  SessionCookieSameSite,
+} from './generated/config';
 import { ConfigLoader } from './ConfigLoader';
 import { Configuration } from './types';
 import { serverConfig } from './env';
@@ -30,7 +39,8 @@ import { handleErrorAndLog, handleErrorAndThrow } from '../utils/errors';
 export { setConfigFile, getConfigFile, validate } from './file';
 
 // Deprecated compatibility fields are still optional because the defaults do not set them.
-type OptionalTopLevelConfigKey = 'proxyUrl' | 'sslCertPemPath' | 'sslKeyPemPath';
+// cookieSecret has no shipped default: it must be supplied or is generated at startup.
+type OptionalTopLevelConfigKey = 'cookieSecret' | 'proxyUrl' | 'sslCertPemPath' | 'sslKeyPemPath';
 type RequiredTopLevelConfigKey = Exclude<keyof GitProxyConfig, OptionalTopLevelConfigKey>;
 
 export type FullGitProxyConfig = Required<Omit<GitProxyConfig, OptionalTopLevelConfigKey>> &
@@ -45,25 +55,28 @@ const REQUIRED_TOP_LEVEL_CONFIG_KEYS = [
   'cache',
   'commitConfig',
   'configurationSources',
+  'allowAnonymousApiReads',
   'contactEmail',
-  'cookieSecret',
   'csrfProtection',
   'domains',
   'eventHandlers',
   'httpsServerPort',
   'httpsUiPort',
   'limits',
+  'loginRateLimit',
   'plugins',
   'privateOrganizations',
   'rateLimit',
   'scmProviders',
   'serverPort',
+  'sessionCookieSameSite',
   'sessionMaxAgeHours',
   'sidebandProgress',
   'sink',
   'ssh',
   'tempPassword',
   'tls',
+  'trustProxy',
   'uiHost',
   'uiPort',
   'uiRouteAuth',
@@ -217,6 +230,7 @@ function mergeConfigurations(
     commitConfig: { ...defaultConfig.commitConfig, ...userSettings.commitConfig },
     attestationConfig: { ...defaultConfig.attestationConfig, ...userSettings.attestationConfig },
     rateLimit: userSettings.rateLimit || defaultConfig.rateLimit,
+    loginRateLimit: userSettings.loginRateLimit || defaultConfig.loginRateLimit,
     cache: userSettings.cache
       ? { ...defaultConfig.cache, ...userSettings.cache }
       : defaultConfig.cache,
@@ -449,14 +463,67 @@ export const getAPIs = () => {
   return config.api;
 };
 
+// Previously shipped in proxy.config.json, so any session signed with it can be forged.
+export const LEGACY_DEFAULT_COOKIE_SECRET = 'cookie secret';
+
+let _generatedCookieSecret: string | null = null;
+
 export const getCookieSecret = (): string => {
   const config = loadFullConfiguration();
 
-  if (!config.cookieSecret) {
-    throw new Error('cookieSecret is not set!');
+  if (config.cookieSecret === LEGACY_DEFAULT_COOKIE_SECRET) {
+    throw new Error(
+      `cookieSecret is set to the published default "${LEGACY_DEFAULT_COOKIE_SECRET}". Set GIT_PROXY_COOKIE_SECRET (or cookieSecret) to a random value of at least 32 bytes.`,
+    );
   }
 
-  return config.cookieSecret;
+  if (config.cookieSecret) {
+    return config.cookieSecret;
+  }
+
+  if (!_generatedCookieSecret) {
+    _generatedCookieSecret = randomBytes(32).toString('hex');
+    console.warn(
+      'WARNING: cookieSecret is not set; generated a random session secret for this process. Sessions will not survive a restart or be shared between instances. Set GIT_PROXY_COOKIE_SECRET to persist sessions.',
+    );
+  }
+
+  return _generatedCookieSecret;
+};
+
+export const getSessionCookieSameSite = (): SessionCookieSameSite => {
+  const config = loadFullConfiguration();
+  return config.sessionCookieSameSite ?? SessionCookieSameSite.Lax;
+};
+
+/**
+ * Number of trusted reverse-proxy hops for Express's "trust proxy" setting.
+ * @return {number} 0 (do not trust X-Forwarded-For) unless explicitly configured
+ */
+export const getTrustProxy = (): number => {
+  const config = loadFullConfiguration();
+  const trustProxy = config.trustProxy ?? 0;
+  if (!Number.isInteger(trustProxy) || trustProxy < 0) {
+    throw new Error(`trustProxy must be a non-negative integer, got ${trustProxy}`);
+  }
+  return trustProxy;
+};
+
+/**
+ * Whether unauthenticated GET/HEAD requests to the API are explicitly allowed when JWT API
+ * authentication is disabled.
+ * @return {boolean} false unless explicitly enabled
+ */
+export const getAllowAnonymousApiReads = (): boolean => {
+  const config = loadFullConfiguration();
+  return config.allowAnonymousApiReads === true;
+};
+
+const DEFAULT_LOGIN_RATE_LIMIT: LoginRateLimit = { windowMs: 15 * 60 * 1000, limit: 10 };
+
+export const getLoginRateLimit = (): LoginRateLimit => {
+  const config = loadFullConfiguration();
+  return { ...DEFAULT_LOGIN_RATE_LIMIT, ...config.loginRateLimit };
 };
 
 export const getSessionMaxAgeHours = (): number => {

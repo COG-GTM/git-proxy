@@ -127,10 +127,12 @@ Currently, three different authentication methods are provided for interacting w
 
 Default username/password auth method. Note that this authentication method does not allow adding users directly from the UI (`/api/auth/create-user` must be used instead).
 
-Default accounts are provided for testing:
+Local accounts are seeded on startup:
 
-- Admin: Username: `admin`, Password: `admin`
-- User: Username: `user`, Password: `user`
+- When `NODE_ENV` is `development` or `test`, the documented test accounts are created: Admin (`admin`/`admin`) and User (`user`/`user`).
+- Otherwise only the `admin` account is created. Its password comes from the `GIT_PROXY_ADMIN_PASSWORD` environment variable (at least 8 characters) or is generated randomly and printed once to the service log. The password must be changed on first login. Logins with the published `admin`/`admin` and `user`/`user` credentials are rejected, and any account that still has one of those passwords from an earlier release has it replaced at startup and must change it on next login.
+
+Failed logins to `POST /api/auth/login` are limited per client address and username (see [`loginRateLimit`](#loginratelimit)).
 
 #### ActiveDirectory
 
@@ -211,6 +213,24 @@ As per their documentation:
 > In order to rotate the secret without invalidating sessions, provide an array of secrets, with the new secret as first element of the array, and including previous secrets as the later elements.
 >
 > Note HMAC-256 is used to sign the session ID. For this reason, the secret should contain at least 32 bytes of entropy.
+
+GitProxy does not ship a cookie secret. Set it with the `GIT_PROXY_COOKIE_SECRET` environment variable (which takes precedence) or `cookieSecret`, for example with `openssl rand -hex 32`. The value `cookie secret`, which earlier releases shipped as the default, is rejected at startup. If no secret is set, a random secret is generated for the process and a warning is logged: sessions are then lost on restart and are not shared between instances.
+
+#### `sessionCookieSameSite`
+
+The `SameSite` attribute of the session cookie: `lax` (default), `strict` or `none`. `none` is only accepted by browsers over HTTPS and is only needed when the UI and API are on different sites.
+
+#### `allowAnonymousApiReads`
+
+When no JWT source is enabled in `apiAuthentication`, the `/api/v1/push`, `/api/v1/repo` and `/api/v1/user` endpoints require a logged-in session and return `401` otherwise. Set `"allowAnonymousApiReads": true` to explicitly allow unauthenticated `GET`/`HEAD` requests to those endpoints. Write requests always require authentication.
+
+Default: `false`
+
+#### `trustProxy`
+
+The number of reverse proxies or load balancers in front of the GitProxy API whose `X-Forwarded-For` header is trusted (Express [`trust proxy`](https://expressjs.com/en/guide/behind-proxies.html)). With the default `0`, `X-Forwarded-For` is ignored and the socket address is used as the client IP, so clients cannot change their apparent IP to avoid rate limits. Set it to the exact number of hops in front of GitProxy so that rate limits apply to the real client address.
+
+Default: `0`
 
 #### `sessionMaxAgeHours`
 
@@ -420,6 +440,21 @@ Sample values:
 This will limit the number of **requests made to the API** to 150 per minute.
 
 Optionally, a `statusCode` and a `message` can be specified to override the default responses.
+
+#### `loginRateLimit`
+
+Limits failed login attempts to `POST /api/auth/login`. Attempts are counted per client address (see [`trustProxy`](#trustproxy)) and username, and successful logins are not counted. Blocked attempts return `429` and are logged.
+
+Default:
+
+```json
+"loginRateLimit": {
+  "windowMs": 900000,
+  "limit": 10
+}
+```
+
+This allows 10 failed logins per client address and username every 15 minutes.
 
 #### `privateOrganizations` (deprecated)
 

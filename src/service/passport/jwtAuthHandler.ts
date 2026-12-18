@@ -16,7 +16,7 @@
 
 import { assignRoles, validateJwt } from './jwtUtils';
 import type { Request, Response, NextFunction } from 'express';
-import { getAPIAuthMethods } from '../../config';
+import { getAllowAnonymousApiReads, getAPIAuthMethods } from '../../config';
 import {
   AuthenticationElement,
   JwtConfig,
@@ -25,6 +25,8 @@ import {
 } from '../../config/generated/config';
 
 export const type = 'jwt';
+
+const READ_ONLY_METHODS = new Set(['GET', 'HEAD']);
 
 export const jwtAuthHandler = (overrideConfig: JwtConfig | null = null) => {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -35,7 +37,14 @@ export const jwtAuthHandler = (overrideConfig: JwtConfig | null = null) => {
     const jwtAuthMethod = apiAuthMethods.find((method) => method.type.toLowerCase() === type);
 
     if (!jwtAuthMethod || !jwtAuthMethod.enabled) {
-      return next();
+      if (req.isAuthenticated && req.isAuthenticated()) {
+        return next();
+      }
+      if (getAllowAnonymousApiReads() && READ_ONLY_METHODS.has(req.method)) {
+        return next();
+      }
+      res.status(401).send({ message: 'Not logged in' });
+      return;
     }
 
     if (req.isAuthenticated && req.isAuthenticated()) {
