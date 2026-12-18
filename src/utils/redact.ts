@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-const URL_USERINFO = /\b([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^\s/?#@]+@/g;
-const URL_QUERY = /(\b[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^\s?#'"]*)[?#][^\s'"]*/g;
+const URL_USERINFO = /\b([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^\s/?#]*@/g;
+const URL_QUERY = /(\b[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^\s?#]*)[?#][^\s'"]*/g;
 
 /**
  * Redacts credentials embedded in any URLs found in `text`: userinfo

@@ -45,6 +45,16 @@ describe('redactUrlCredentials', () => {
     expect(redacted).toContain("'https://<redacted>@host/r.git/'");
   });
 
+  it('redacts the whole userinfo when the password contains @', () => {
+    const redacted = redactUrlCredentials('https://user:p@ss@example.com/org/repo.git');
+    expect(redacted).toBe('https://<redacted>@example.com/org/repo.git');
+  });
+
+  it('redacts a query string that follows an apostrophe in the path', () => {
+    const redacted = redactUrlCredentials("https://example.com/o'brien/c.json?token=xyz");
+    expect(redacted).not.toContain('xyz');
+  });
+
   it('leaves URLs without credentials and plain text unchanged', () => {
     expect(redactUrlCredentials('https://example.com/org/repo.git')).toBe(
       'https://example.com/org/repo.git',
