@@ -178,7 +178,7 @@ export async function loadConfig(
  * @param context The context of the configuration
  * @returns The parsed GitProxyConfig object
  */
-function parseGitProxyConfig(raw: string, context: string): GitProxyConfig {
+export function parseGitProxyConfig(raw: string, context: string): GitProxyConfig {
   try {
     return Convert.toGitProxyConfig(raw);
   } catch (error: unknown) {

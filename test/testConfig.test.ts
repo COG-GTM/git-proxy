@@ -16,6 +16,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi, MockInstance } from 'vitest';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import defaultSettings from '../proxy.config.json';
 
@@ -715,6 +716,32 @@ describe('validate config files', () => {
     const invalidConfigFiles = ['proxy.config.invalid-1.json', 'proxy.config.invalid-2.json'];
     for (const testConfigFile of invalidConfigFiles) {
       expect(() => configFile.validate(path.join(__dirname, fixtures, testConfigFile))).toThrow();
+    }
+  });
+
+  it('does not echo configuration source credentials in validation errors', () => {
+    const tmp = path.join(os.tmpdir(), `gp-validate-${Date.now()}.json`);
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify({
+        configurationSources: {
+          enabled: 'yes',
+          sources: [
+            {
+              type: 'http',
+              enabled: true,
+              url: 'https://config.example.com/proxy.json',
+              headers: { Authorization: 'Bearer super-secret-token' },
+            },
+          ],
+        },
+      }),
+    );
+    try {
+      expect(() => configFile.validate(tmp)).toThrow(/Invalid configuration format/);
+      expect(() => configFile.validate(tmp)).not.toThrow(/super-secret-token/);
+    } finally {
+      fs.rmSync(tmp, { force: true });
     }
   });
 
