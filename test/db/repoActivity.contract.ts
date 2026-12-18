@@ -201,6 +201,7 @@ export const defineRepoActivityContract = (name: string, sink: ActivitySink): vo
       expect(error.latestPushAtMs.has(key)).toBe(false);
       action.error = false;
       action.rejected = false;
+      action.authorised = false;
       await sink.writeAudit(action);
       await sink.cancel(action.id);
       expect((await sink.getRepoPushRollupsByCanonicalUrl()).tabCounts.get(key)?.canceled).toBe(1);

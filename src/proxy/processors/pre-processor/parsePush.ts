@@ -160,16 +160,10 @@ async function exec(req: Request, action: Action): Promise<Action> {
       );
     }
 
-    if (action.actionType === PushType.BRANCH) {
-      if (action.commitData.length && action.commitFrom === EMPTY_COMMIT_HASH) {
-        action.commitFrom = action.commitData[action.commitData.length - 1].parent;
-      }
-
-      // commitFrom may have been reassigned from PACK data above; re-validate it.
-      if (action.commitFrom && !isValidGitObjectId(action.commitFrom)) {
-        throw new Error('Your push has been blocked. Invalid commit ID format.');
-      }
-    }
+    // The commit list parsed here is only used for early checks on the raw pack
+    // (e.g. checkEmptyBranch). Commits stored as deltas are not decoded, so the
+    // authoritative list, and the base of a new branch, are derived from the
+    // repository once the pack has been written (see getPushedCommits).
 
     // The pusher is never taken from the pushed objects. Author, committer and
     // tagger lines are client-controlled text. A session (dashboard or SSH key)
@@ -345,46 +339,53 @@ const getCommitData = (contents: CommitContent[]): CommitData[] => {
   return lod
     .chain(contents)
     .filter({ type: GIT_OBJECT_TYPE_COMMIT })
-    .map((x: CommitContent) => {
-      const allLines = x.content.split('\n');
-      let headerEndIndex = -1;
-
-      // First empty line marks end of header
-      for (let i = 0; i < allLines.length; i++) {
-        if (allLines[i] === '') {
-          headerEndIndex = i;
-          break;
-        }
-      }
-
-      // Commit has no message body or may be malformed
-      if (headerEndIndex === -1) {
-        // Treat as commit with no message body, header format is checked later
-        headerEndIndex = allLines.length;
-      }
-
-      const headerLines = allLines.slice(0, headerEndIndex);
-      const message = allLines
-        .slice(headerEndIndex + 1)
-        .join('\n')
-        .trim();
-
-      const { tree, parents, author, committer } = getParsedData(headerLines);
-      // No parent headers -> zero hash
-      const parent = parents.length > 0 ? parents[0] : EMPTY_COMMIT_HASH;
-
-      return {
-        tree,
-        parent,
-        author: author.name,
-        committer: committer.name,
-        commitTimestamp: committer.timestamp,
-        message,
-        authorEmail: author.email,
-        committerEmail: committer.email,
-      };
-    })
+    .map((x: CommitContent) => parseCommitContent(x.content))
     .value();
+};
+
+/**
+ * Parses the raw content of a single commit object.
+ * @param {string} content - The commit object content (headers, blank line, message).
+ * @return {CommitData} The parsed commit data.
+ */
+const parseCommitContent = (content: string): CommitData => {
+  const allLines = content.split('\n');
+  let headerEndIndex = -1;
+
+  // First empty line marks end of header
+  for (let i = 0; i < allLines.length; i++) {
+    if (allLines[i] === '') {
+      headerEndIndex = i;
+      break;
+    }
+  }
+
+  // Commit has no message body or may be malformed
+  if (headerEndIndex === -1) {
+    // Treat as commit with no message body, header format is checked later
+    headerEndIndex = allLines.length;
+  }
+
+  const headerLines = allLines.slice(0, headerEndIndex);
+  const message = allLines
+    .slice(headerEndIndex + 1)
+    .join('\n')
+    .trim();
+
+  const { tree, parents, author, committer } = getParsedData(headerLines);
+  // No parent headers -> zero hash
+  const parent = parents.length > 0 ? parents[0] : EMPTY_COMMIT_HASH;
+
+  return {
+    tree,
+    parent,
+    author: author.name,
+    committer: committer.name,
+    commitTimestamp: committer.timestamp,
+    message,
+    authorEmail: author.email,
+    committerEmail: committer.email,
+  };
 };
 
 /**
@@ -747,4 +748,4 @@ const decompressGitObjects = async (
 
 exec.displayName = 'parsePush.exec';
 
-export { exec, getCommitData, getContents, getPackMeta, getTagData };
+export { exec, getCommitData, getContents, getPackMeta, getTagData, parseCommitContent };

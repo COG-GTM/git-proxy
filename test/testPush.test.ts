@@ -53,6 +53,7 @@ TEST_PUSH.repo = TEST_ORG + '/' + TEST_REPO + '.git';
 TEST_PUSH.user = TEST_USERNAME_2;
 TEST_PUSH.userEmail = TEST_EMAIL_2;
 TEST_PUSH.pusherVerified = true;
+TEST_PUSH.blocked = true;
 TEST_PUSH.blockedMessage =
   '\n\n\nGitProxy has received your push:\n\nhttp://localhost:8080/requests/0000000000000000000000000000000000000000__1744380874110\n\n\n';
 
@@ -548,22 +549,107 @@ describe('Push API', () => {
     expect(push.canceled).toBe(true);
   });
 
-  it('should not allow a non-committer to cancel a push (even if admin)', async () => {
+  it('should allow an admin to cancel a push', async () => {
     await db.writeAudit(TEST_PUSH);
     await loginAsAdmin();
     const res = await request(app)
       .post(`/api/v1/push/${TEST_PUSH.id}/cancel`)
       .set('Cookie', `${cookie}`);
-    expect(res.status).toBe(403);
-    expect(res.body.message).toBe(
-      'User admin not authorised to cancel push requests on this project',
-    );
+    expect(res.status).toBe(200);
+    expect((await db.getPush(TEST_PUSH.id))?.canceled).toBe(true);
+  });
 
-    const pushes = await request(app).get('/api/v1/push').set('Cookie', `${cookie}`);
-    const push = pushes.body.find((p: Action) => p.id === TEST_PUSH.id);
+  it('should not allow another contributor to cancel a push, even with push permission', async () => {
+    await db.addUserCanPush(testRepo._id!, TEST_USERNAME_1);
+    try {
+      await db.writeAudit(TEST_PUSH);
+      const before = await db.getPush(TEST_PUSH.id);
+      await loginAsApprover();
+      const res = await request(app)
+        .post(`/api/v1/push/${TEST_PUSH.id}/cancel`)
+        .set('Cookie', `${cookie}`);
+      expect(res.status).toBe(403);
+      expect(res.body.message).toBe(
+        `User ${TEST_USERNAME_1} not authorised to cancel push requests on this project`,
+      );
+      expect(await db.getPush(TEST_PUSH.id)).toEqual(before);
+    } finally {
+      await db.removeUserCanPush(testRepo._id!, TEST_USERNAME_1);
+    }
+  });
 
-    expect(push).toBeDefined();
-    expect(push.canceled).toBe(false);
+  describe('review decisions on pushes that are not pending', () => {
+    const attestation = [
+      {
+        label: 'I am happy for this to be pushed to the upstream repository',
+        tooltip: {
+          text: 'Are you happy for this contribution to be pushed upstream?',
+          links: [],
+        },
+        checked: true,
+      },
+    ];
+
+    afterEach(async () => {
+      await db.deletePush(TEST_PUSH.id);
+      if (cookie) await logout();
+    });
+
+    it.each([
+      ['auto-rejected', { autoRejected: true }],
+      ['rejected', { rejected: true }],
+      ['cancelled', { canceled: true }],
+      ['approved', { authorised: true }],
+      ['errored', { error: true }],
+    ])('should return 409 for approve, reject and cancel on an %s push', async (_state, fields) => {
+      await db.writeAudit({ ...TEST_PUSH, ...fields } as Action);
+      const before = await db.getPush(TEST_PUSH.id);
+
+      await loginAsApprover();
+      const approve = await request(app)
+        .post(`/api/v1/push/${TEST_PUSH.id}/authorise`)
+        .set('Cookie', `${cookie}`)
+        .set('content-type', 'application/json')
+        .send({ params: { attestation } });
+      expect(approve.status).toBe(409);
+      expect(approve.body.message).toBe('Push request is not pending review');
+
+      const reject = await request(app)
+        .post(`/api/v1/push/${TEST_PUSH.id}/reject`)
+        .set('Cookie', `${cookie}`)
+        .send({ reason: 'too late' });
+      expect(reject.status).toBe(409);
+      await logout();
+
+      await loginAsCommitter();
+      const cancel = await request(app)
+        .post(`/api/v1/push/${TEST_PUSH.id}/cancel`)
+        .set('Cookie', `${cookie}`);
+      expect(cancel.status).toBe(409);
+
+      // the record, including its audit trail, is untouched
+      expect(await db.getPush(TEST_PUSH.id)).toEqual(before);
+    });
+
+    it('should return 409 when a concurrent decision wins the race', async () => {
+      await db.writeAudit(TEST_PUSH);
+      await loginAsApprover();
+      const [approve, reject] = await Promise.all([
+        request(app)
+          .post(`/api/v1/push/${TEST_PUSH.id}/authorise`)
+          .set('Cookie', `${cookie}`)
+          .set('content-type', 'application/json')
+          .send({ params: { attestation } }),
+        request(app)
+          .post(`/api/v1/push/${TEST_PUSH.id}/reject`)
+          .set('Cookie', `${cookie}`)
+          .send({ reason: 'racing' }),
+      ]);
+
+      expect([approve.status, reject.status].sort()).toEqual([200, 409]);
+      const push = await db.getPush(TEST_PUSH.id);
+      expect(Number(push?.authorised) + Number(push?.rejected)).toBe(1);
+    });
   });
 
   it('should return 401 if not logged in when cancelling a push', async () => {

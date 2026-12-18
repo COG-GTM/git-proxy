@@ -30,6 +30,7 @@ import {
 import { CompletedAttestation, Rejection } from '../../proxy/processors/types';
 import { handleErrorAndLog } from '../../utils/errors';
 import { buildUserProfilePushFilter } from '../userProfilePushQuery';
+import { isPushPending, PushNotPendingError } from '../pushState';
 
 const COMPACTION_INTERVAL = 1000 * 60 * 60 * 24; // once per day
 
@@ -184,45 +185,66 @@ export const writeAudit = async (action: Action): Promise<void> => {
   });
 };
 
+// NeDB runs in this process, so serialising decisions per push id makes the
+// read-check-write below atomic with respect to other review decisions.
+const decisionLocks = new Map<string, Promise<void>>();
+
+const withDecisionLock = async <T>(id: string, fn: () => Promise<T>): Promise<T> => {
+  const previous = decisionLocks.get(id) ?? Promise.resolve();
+  const run = previous.then(fn);
+  const tail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  decisionLocks.set(id, tail);
+  try {
+    return await run;
+  } finally {
+    if (decisionLocks.get(id) === tail) decisionLocks.delete(id);
+  }
+};
+
+const decidePendingPush = (id: string, mutate: (action: Action) => void): Promise<void> =>
+  withDecisionLock(id, async () => {
+    const action = await getPush(id);
+    if (!action) {
+      throw new Error(`push ${id} not found`);
+    }
+    if (!isPushPending(action)) {
+      throw new PushNotPendingError(id);
+    }
+    mutate(action);
+    await writeAudit(action);
+  });
+
 export const authorise = async (
   id: string,
   attestation?: CompletedAttestation,
 ): Promise<{ message: string }> => {
-  const action = await getPush(id);
-  if (!action) {
-    throw new Error(`push ${id} not found`);
-  }
-
-  action.authorised = true;
-  action.canceled = false;
-  action.rejected = false;
-  action.attestation = attestation;
-  await writeAudit(action);
+  await decidePendingPush(id, (action) => {
+    action.authorised = true;
+    action.canceled = false;
+    action.rejected = false;
+    action.attestation = attestation;
+  });
   return { message: `authorised ${id}` };
 };
 
 export const reject = async (id: string, rejection: Rejection): Promise<{ message: string }> => {
-  const action = await getPush(id);
-  if (!action) {
-    throw new Error(`push ${id} not found`);
-  }
-
-  action.authorised = false;
-  action.canceled = false;
-  action.rejected = true;
-  action.rejection = rejection;
-  await writeAudit(action);
+  await decidePendingPush(id, (action) => {
+    action.authorised = false;
+    action.canceled = false;
+    action.rejected = true;
+    action.rejection = rejection;
+  });
   return { message: `reject ${id}` };
 };
 
 export const cancel = async (id: string): Promise<{ message: string }> => {
-  const action = await getPush(id);
-  if (!action) {
-    throw new Error(`push ${id} not found`);
-  }
-  action.authorised = false;
-  action.canceled = true;
-  action.rejected = false;
-  await writeAudit(action);
+  await decidePendingPush(id, (action) => {
+    action.authorised = false;
+    action.canceled = true;
+    action.rejected = false;
+  });
   return { message: `cancel ${id}` };
 };

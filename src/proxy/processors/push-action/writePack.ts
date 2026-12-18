@@ -14,13 +14,13 @@
  * limitations under the License.
  */
 
-import { spawnSync } from 'child_process';
 import { Request } from 'express';
 import fs from 'fs';
 import path from 'path';
 
 import { Action, Step } from '../../actions';
 import { getErrorMessage } from '../../../utils/errors';
+import { runGitSync } from './pushedCommits';
 
 const exec = async (req: Request, action: Action) => {
   const step = new Step('writePack');
@@ -32,15 +32,9 @@ const exec = async (req: Request, action: Action) => {
 
     const packDir = path.join(repoPath, '.git', 'objects', 'pack');
 
-    spawnSync('git', ['config', 'receive.unpackLimit', '0'], {
-      cwd: repoPath,
-      encoding: 'utf-8',
-    });
+    runGitSync(repoPath, ['config', 'receive.unpackLimit', '0']);
     const before = new Set(fs.readdirSync(packDir).filter((f) => f.endsWith('.idx')));
-    spawnSync('git', ['receive-pack', '--stateless-rpc', action.repoName], {
-      cwd: action.proxyGitPath,
-      input: req.body,
-    });
+    runGitSync(action.proxyGitPath, ['receive-pack', '--stateless-rpc', action.repoName], req.body);
     const newIdxFiles = [
       ...new Set(fs.readdirSync(packDir).filter((f) => f.endsWith('.idx') && !before.has(f))),
     ];

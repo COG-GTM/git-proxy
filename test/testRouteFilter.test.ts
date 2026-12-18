@@ -205,6 +205,7 @@ describe('url helpers and filter functions used in the proxy', () => {
         validGitRequest(url, {
           'user-agent': 'git/2.30.0',
           accept: 'application/x-git-upload-pack-request',
+          'content-type': 'application/x-git-receive-pack-request',
         }),
       ).toBe(true);
     });

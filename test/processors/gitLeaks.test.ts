@@ -81,6 +81,7 @@ describe('gitleaks', () => {
       action.repoName = 'test-repo';
       action.commitFrom = 'abc123';
       action.commitTo = 'def456';
+      action.pushedCommits = ['def456'];
 
       stepSpy = vi.spyOn(Step.prototype, 'setError');
     });
@@ -130,23 +131,14 @@ describe('gitleaks', () => {
         stderr: 'No leaks found',
       };
 
-      vi.mocked(spawn)
-        .mockReturnValueOnce({
-          on: (event: string, cb: (exitCode: number) => void) => {
-            if (event === 'close') cb(gitRootCommitMock.exitCode);
-            return { stdout: { on: () => {} }, stderr: { on: () => {} } };
-          },
-          stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitRootCommitMock.stdout) },
-          stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitRootCommitMock.stderr) },
-        })
-        .mockReturnValueOnce({
-          on: (event: string, cb: (exitCode: number) => void) => {
-            if (event === 'close') cb(gitleaksMock.exitCode);
-            return { stdout: { on: () => {} }, stderr: { on: () => {} } };
-          },
-          stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitleaksMock.stdout) },
-          stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitleaksMock.stderr) },
-        });
+      vi.mocked(spawn).mockReturnValueOnce({
+        on: (event: string, cb: (exitCode: number) => void) => {
+          if (event === 'close') cb(gitleaksMock.exitCode);
+          return { stdout: { on: () => {} }, stderr: { on: () => {} } };
+        },
+        stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitleaksMock.stdout) },
+        stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitleaksMock.stderr) },
+      });
 
       const result = await exec(req, action);
 
@@ -176,17 +168,15 @@ describe('gitleaks', () => {
         stderr: { on: (_: string, cb: (err: string) => void) => cb(stderr) },
       });
 
-      vi.mocked(spawn)
-        .mockReturnValueOnce(mockChild(0, 'rootcommit123', ''))
-        .mockReturnValueOnce(mockChild(0, '', 'No leaks found'));
+      vi.mocked(spawn).mockReturnValueOnce(mockChild(0, '', 'No leaks found'));
 
       await exec(req, action);
 
-      // call 0 is `git rev-list`, call 1 is `gitleaks`
-      const [command, args, opts] = vi.mocked(spawn).mock.calls[1];
+      const [command, args, opts] = vi.mocked(spawn).mock.calls[0];
 
       expect(command).toBe('gitleaks');
-      expect(args).toContain('--log-opts=--first-parent abc123^..def456');
+      expect(args).toContain('--log-opts=--full-history def456 --not --remotes --tags');
+      expect((args as string[]).some((arg) => arg.includes('--first-parent'))).toBe(false);
       expect((args as string[]).some((arg) => arg.includes("'"))).toBe(false);
       expect((opts as { shell?: boolean })?.shell).not.toBe(true);
     });
@@ -206,23 +196,14 @@ describe('gitleaks', () => {
         stderr: 'Warning: potential leak',
       };
 
-      vi.mocked(spawn)
-        .mockReturnValueOnce({
-          on: (event: string, cb: (exitCode: number) => void) => {
-            if (event === 'close') cb(gitRootCommitMock.exitCode);
-            return { stdout: { on: () => {} }, stderr: { on: () => {} } };
-          },
-          stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitRootCommitMock.stdout) },
-          stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitRootCommitMock.stderr) },
-        })
-        .mockReturnValueOnce({
-          on: (event: string, cb: (exitCode: number) => void) => {
-            if (event === 'close') cb(gitleaksMock.exitCode);
-            return { stdout: { on: () => {} }, stderr: { on: () => {} } };
-          },
-          stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitleaksMock.stdout) },
-          stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitleaksMock.stderr) },
-        });
+      vi.mocked(spawn).mockReturnValueOnce({
+        on: (event: string, cb: (exitCode: number) => void) => {
+          if (event === 'close') cb(gitleaksMock.exitCode);
+          return { stdout: { on: () => {} }, stderr: { on: () => {} } };
+        },
+        stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitleaksMock.stdout) },
+        stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitleaksMock.stderr) },
+      });
 
       const result = await exec(req, action);
 
@@ -247,23 +228,14 @@ describe('gitleaks', () => {
         stderr: 'Command failed',
       };
 
-      vi.mocked(spawn)
-        .mockReturnValueOnce({
-          on: (event: string, cb: (exitCode: number) => void) => {
-            if (event === 'close') cb(gitRootCommitMock.exitCode);
-            return { stdout: { on: () => {} }, stderr: { on: () => {} } };
-          },
-          stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitRootCommitMock.stdout) },
-          stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitRootCommitMock.stderr) },
-        })
-        .mockReturnValueOnce({
-          on: (event: string, cb: (exitCode: number) => void) => {
-            if (event === 'close') cb(gitleaksMock.exitCode);
-            return { stdout: { on: () => {} }, stderr: { on: () => {} } };
-          },
-          stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitleaksMock.stdout) },
-          stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitleaksMock.stderr) },
-        });
+      vi.mocked(spawn).mockReturnValueOnce({
+        on: (event: string, cb: (exitCode: number) => void) => {
+          if (event === 'close') cb(gitleaksMock.exitCode);
+          return { stdout: { on: () => {} }, stderr: { on: () => {} } };
+        },
+        stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitleaksMock.stdout) },
+        stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitleaksMock.stderr) },
+      });
 
       const result = await exec(req, action);
 
@@ -338,29 +310,20 @@ describe('gitleaks', () => {
         stderr: 'No leaks found',
       };
 
-      vi.mocked(spawn)
-        .mockReturnValueOnce({
-          on: (event: string, cb: (exitCode: number) => void) => {
-            if (event === 'close') cb(gitRootCommitMock.exitCode);
-            return { stdout: { on: () => {} }, stderr: { on: () => {} } };
-          },
-          stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitRootCommitMock.stdout) },
-          stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitRootCommitMock.stderr) },
-        })
-        .mockReturnValueOnce({
-          on: (event: string, cb: (exitCode: number) => void) => {
-            if (event === 'close') cb(gitleaksMock.exitCode);
-            return { stdout: { on: () => {} }, stderr: { on: () => {} } };
-          },
-          stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitleaksMock.stdout) },
-          stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitleaksMock.stderr) },
-        });
+      vi.mocked(spawn).mockReturnValueOnce({
+        on: (event: string, cb: (exitCode: number) => void) => {
+          if (event === 'close') cb(gitleaksMock.exitCode);
+          return { stdout: { on: () => {} }, stderr: { on: () => {} } };
+        },
+        stdout: { on: (_: string, cb: (stdout: string) => void) => cb(gitleaksMock.stdout) },
+        stderr: { on: (_: string, cb: (stderr: string) => void) => cb(gitleaksMock.stderr) },
+      });
 
       const result = await exec(req, action);
 
       expect(result.error).toBe(false);
       expect(result.steps[0].error).toBe(false);
-      expect(vi.mocked(spawn).mock.calls[1][1]).toContain(
+      expect(vi.mocked(spawn).mock.calls[0][1]).toContain(
         '--config=../fixtures/gitleaks-config.toml',
       );
     });

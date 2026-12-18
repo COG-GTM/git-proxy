@@ -53,6 +53,8 @@ const TEST_PUSH = new Action(
 );
 TEST_PUSH.user = TEST_USER.username;
 TEST_PUSH.userEmail = TEST_USER.email;
+TEST_PUSH.pusherVerified = true;
+TEST_PUSH.blocked = true;
 
 const TEST_REPO_DOT_GIT = {
   project: 'finos',
@@ -636,29 +638,51 @@ describe('Database clients', () => {
 
     it('should be able to check if a user can cancel push', async () => {
       const repo = await ensureRepoExists();
-      await ensureUserExists();
+      const pusher = 'db-test-pusher';
+      const contributor = 'db-test-contributor';
+      const admin = 'db-test-admin';
+      for (const u of [pusher, contributor, admin]) await db.deleteUser(u);
+      await db.createUser(pusher, 'abc', 'pusher@test.com', false);
+      await db.createUser(contributor, 'abc', 'contrib@test.com', false);
+      await db.createUser(admin, 'abc', 'admin@test.com', true);
+      // repository push permission alone does not make someone the pusher
+      await db.addUserCanPush(repo._id, pusher);
+      await db.addUserCanPush(repo._id, contributor);
+      const push = { ...TEST_PUSH, user: pusher } as Action;
 
-      // Ensure user is NOT in canPush
-      await db.removeUserCanPush(repo._id, TEST_USER.username);
+      try {
+        // push does not exist yet, should return false
+        expect(await db.canUserCancelPush(push.id, pusher)).toBe(false);
 
-      // push does not exist yet, should return false
-      let allowed = await db.canUserCancelPush(TEST_PUSH.id, TEST_USER.username);
-      expect(allowed).toBe(false);
+        await db.writeAudit(push);
+        // the original pusher (case-insensitively) and admins may cancel
+        expect(await db.canUserCancelPush(push.id, pusher)).toBe(true);
+        expect(await db.canUserCancelPush(push.id, pusher.toUpperCase())).toBe(true);
+        expect(await db.canUserCancelPush(push.id, admin)).toBe(true);
+        // another contributor may not, even with push permission on the repo
+        expect(await db.canUserCancelPush(push.id, contributor)).toBe(false);
+        expect(await db.getPush(push.id)).toMatchObject({ canceled: false, blocked: true });
 
-      // create the push - user should already exist and not authorised to push
-      await db.writeAudit(TEST_PUSH);
-      allowed = await db.canUserCancelPush(TEST_PUSH.id, TEST_USER.username);
-      expect(allowed).toBe(false);
+        // a pusher name that was never verified does not grant cancellation
+        await db.writeAudit({ ...push, pusherVerified: false } as Action);
+        expect(await db.canUserCancelPush(push.id, pusher)).toBe(false);
+        expect(await db.canUserCancelPush(push.id, admin)).toBe(true);
 
-      // authorise user and recheck
-      await db.addUserCanPush(repo._id, TEST_USER.username);
-      allowed = await db.canUserCancelPush(TEST_PUSH.id, TEST_USER.username);
-      expect(allowed).toBe(true);
-
-      // deauthorise user and recheck
-      await db.removeUserCanPush(repo._id, TEST_USER.username);
-      allowed = await db.canUserCancelPush(TEST_PUSH.id, TEST_USER.username);
-      expect(allowed).toBe(false);
+        // nobody may cancel a push that is no longer pending
+        await db.writeAudit(push);
+        await db.reject(push.id, {
+          reason: 'no',
+          timestamp: new Date(),
+          reviewer: { username: admin, reviewerEmail: 'admin@test.com' },
+        });
+        expect(await db.canUserCancelPush(push.id, pusher)).toBe(false);
+        expect(await db.canUserCancelPush(push.id, admin)).toBe(false);
+      } finally {
+        await db.deletePush(push.id);
+        await db.removeUserCanPush(repo._id, pusher);
+        await db.removeUserCanPush(repo._id, contributor);
+        for (const u of [pusher, contributor, admin]) await db.deleteUser(u);
+      }
     });
 
     it('should be able to check if a user can approve/reject push', async () => {

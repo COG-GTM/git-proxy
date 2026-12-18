@@ -77,6 +77,7 @@ describe('file repository rollup initialization', () => {
     vi.resetModules();
     const sink = await import('../../../src/db/file/pushes');
     const action = new Action('failure', RequestType.PUSH, 'POST', 123, 'https://example.com/a/b');
+    action.blocked = true;
     await sink.writeAudit(action);
     await sink.getRepoPushRollupsByCanonicalUrl();
     const update = vi.spyOn(sink.db, 'update').mockImplementationOnce(() => {

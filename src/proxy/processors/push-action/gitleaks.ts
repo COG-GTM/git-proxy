@@ -22,6 +22,7 @@ import { Request } from 'express';
 import { Action, Step } from '../../actions';
 import { getAPIs } from '../../../config';
 import { handleErrorAndLogInStep } from '../../../utils/errors';
+import { pushedRevisionArgs } from './pushedCommits';
 const EXIT_CODE = 99;
 
 function runCommand(
@@ -149,19 +150,23 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
 
   const { commitFrom, commitTo } = action;
   const workingDir = `${action.proxyGitPath}/${action.repoName}`;
-  step.log(`Scanning range with gitleaks: ${commitFrom}:${commitTo} in ${workingDir}`);
+
+  if (!action.pushedCommits) {
+    step.setError('Your push has been blocked because the pushed commits could not be read.');
+    action.addStep(step);
+    return action;
+  }
+  if (action.pushedCommits.length === 0) {
+    step.log('The push introduces no new commits, nothing to scan.');
+    action.addStep(step);
+    return action;
+  }
+
+  step.log(
+    `Scanning ${action.pushedCommits.length} pushed commit(s) with gitleaks: ${commitFrom}:${commitTo} in ${workingDir}`,
+  );
 
   try {
-    const gitRootCommit = await runCommand(workingDir, 'git', [
-      'rev-list',
-      '--max-parents=0',
-      'HEAD',
-    ]);
-    if (gitRootCommit.exitCode !== 0) {
-      throw new Error('failed to run git');
-    }
-    const rootCommit = gitRootCommit.stdout.trim();
-
     const gitleaksArgs = [
       `--exit-code=${EXIT_CODE}`,
       '--platform=none',
@@ -172,9 +177,9 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
       '--redact', // avoid printing the contents
       '--verbose',
       'git',
-      // not using --no-merges to be sure we're scanning the diff
-      // only add ^ if the commitFrom isn't the repo's rootCommit
-      `--log-opts=--first-parent ${rootCommit === commitFrom ? rootCommit : `${commitFrom}^`}..${commitTo}`,
+      // every commit the push introduces, including merged side branches: the
+      // same range getPushedCommits derived the pushed commit list from
+      `--log-opts=--full-history ${pushedRevisionArgs(action).join(' ')}`,
     ].filter((v) => typeof v === 'string');
     const gitleaks = await runCommand(workingDir, 'gitleaks', gitleaksArgs);
 

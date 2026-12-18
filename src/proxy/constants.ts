@@ -20,6 +20,9 @@ export const REFS_PREFIX = 'refs/';
 export const BRANCH_PREFIX = 'refs/heads/';
 export const TAG_PREFIX = 'refs/tags/';
 export const EMPTY_COMMIT_HASH = '0000000000000000000000000000000000000000';
+
+/** The id of git's empty tree, used as the diff base for a push of root commits. */
+export const EMPTY_TREE_HASH = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 // Matches a well-formed Git object ID (40-char lowercase hex).
 export const GIT_OBJECT_ID_REGEX = /^[0-9a-f]{40}$/;
 export const FLUSH_PACKET = '0000';

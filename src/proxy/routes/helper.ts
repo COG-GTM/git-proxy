@@ -180,6 +180,16 @@ export const processGitURLForNameAndOrg = (gitUrl: string): GitNameBreakdown | n
   }
 };
 
+export const RECEIVE_PACK_CONTENT_TYPE = 'application/x-git-receive-pack-request';
+
+/**
+ * Media types are case-insensitive, but git sends this one without parameters.
+ * @param {string | undefined} contentType the Content-Type header value
+ * @return {boolean} true when it is the git receive-pack request media type
+ */
+export const isReceivePackContentType = (contentType: string | undefined): boolean =>
+  typeof contentType === 'string' && contentType.trim().toLowerCase() === RECEIVE_PACK_CONTENT_TYPE;
+
 /**
  * Check whether an HTTP request has the expected properties of a
  * Git HTTP request. The URL is expected to be "sanitized", stripped of
@@ -192,7 +202,7 @@ export const processGitURLForNameAndOrg = (gitUrl: string): GitNameBreakdown | n
  * Otherwise, false.
  */
 export const validGitRequest = (gitPath: string, headers: IncomingHttpHeaders): boolean => {
-  const { 'user-agent': agent, accept } = headers;
+  const { 'user-agent': agent, accept, 'content-type': contentType } = headers;
   if (!agent) {
     return false;
   }
@@ -206,6 +216,12 @@ export const validGitRequest = (gitPath: string, headers: IncomingHttpHeaders): 
   }
   if (['/git-upload-pack', '/git-receive-pack'].includes(gitPath)) {
     if (!accept) {
+      return false;
+    }
+    // A push is always sent with exactly this media type. Push classification no
+    // longer depends on it, but a receive-pack request carrying anything else is
+    // malformed and refused rather than forwarded.
+    if (gitPath === '/git-receive-pack' && !isReceivePackContentType(contentType)) {
       return false;
     }
     // https://www.git-scm.com/docs/http-protocol#_uploading_data

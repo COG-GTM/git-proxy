@@ -21,7 +21,7 @@ import request from 'supertest';
 import express, { Express, Request, Response } from 'express';
 import { describe, it, beforeEach, afterEach, expect, vi, beforeAll, afterAll } from 'vitest';
 
-import { Action, Step } from '../src/proxy/actions';
+import { Action, RequestType, Step } from '../src/proxy/actions';
 import * as chain from '../src/proxy/chain';
 import * as helper from '../src/proxy/routes/helper';
 import * as config from '../src/config';
@@ -401,6 +401,7 @@ describe('proxyFilter', () => {
 
       // mock executeChain to return allowed action
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: false,
         blocked: false,
       } as Action);
@@ -423,6 +424,7 @@ describe('proxyFilter', () => {
       vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
 
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: false,
         blocked: false,
       } as Action);
@@ -431,6 +433,29 @@ describe('proxyFilter', () => {
 
       expect(result).toBe(true);
     });
+
+    it.each([RequestType.PULL, RequestType.DEFAULT])(
+      'should refuse to forward a receive-pack request the chain processed as %s',
+      async (type) => {
+        mockReq.method = 'POST';
+        mockReq.url = '/github.com/finos/git-proxy.git/git-receive-pack';
+        vi.spyOn(helper, 'processUrlPath').mockReturnValue({
+          gitPath: '/finos/git-proxy.git/git-receive-pack',
+          repoPath: 'github.com',
+        });
+        vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
+        vi.spyOn(chain, 'executeChain').mockResolvedValue({
+          type,
+          error: false,
+          blocked: false,
+        } as Action);
+
+        const result = await proxyFilter?.(mockReq as Request, mockRes as Response);
+
+        expect(result).toBe(false);
+        expect(sendMock.mock.calls[0][0]).toContain('receive-pack was not processed as a push');
+      },
+    );
 
     it('should handle bodyRaw for POST pack requests', async () => {
       mockReq.method = 'POST';
@@ -444,6 +469,7 @@ describe('proxyFilter', () => {
       vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
 
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: false,
         blocked: false,
       } as Action);
@@ -459,6 +485,7 @@ describe('proxyFilter', () => {
       mockReq.method = 'GET';
 
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: false,
         blocked: false,
       } as Action);
@@ -518,6 +545,7 @@ describe('proxyFilter', () => {
       vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
 
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: false,
         blocked: true,
         blockedMessage: 'Repository blocked by policy',
@@ -546,6 +574,7 @@ describe('proxyFilter', () => {
       vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
 
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: false,
         blocked: true,
         blockedMessage: 'Push blocked',
@@ -568,6 +597,7 @@ describe('proxyFilter', () => {
       vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
 
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: true,
         blocked: false,
         errorMessage: 'Fetch blocked',
@@ -590,6 +620,7 @@ describe('proxyFilter', () => {
       vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
 
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: true,
         blocked: false,
         errorMessage: 'Chain execution failed',
@@ -632,6 +663,7 @@ describe('proxyFilter', () => {
       vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
 
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: true,
         blocked: false,
         errorMessage: 'Test error',
@@ -659,6 +691,7 @@ describe('proxyFilter', () => {
       vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
 
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: true,
         blocked: false,
         errorMessage: 'Test error',
@@ -688,6 +721,7 @@ describe('proxyFilter', () => {
 
     it('should not forward an allowed push once the client has disconnected', async () => {
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: false,
         blocked: false,
       } as Action);
@@ -704,6 +738,7 @@ describe('proxyFilter', () => {
 
     it('should not try to send a rejection to a disconnected client', async () => {
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: true,
         blocked: false,
         errorMessage: 'Client disconnected before the DLP scan completed',
@@ -730,6 +765,7 @@ describe('proxyFilter', () => {
     it('should still forward when the client socket is open', async () => {
       (mockReq as { socket: unknown }).socket = { destroyed: false };
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: false,
         blocked: false,
       } as Action);
@@ -752,6 +788,7 @@ describe('proxyFilter', () => {
       vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
 
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: false,
         blocked: false,
       } as Action);
@@ -775,6 +812,7 @@ describe('proxyFilter', () => {
       vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
 
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: false,
         blocked: false,
       } as Action);
@@ -983,6 +1021,33 @@ describe('createReceivePackHandler', () => {
     expect(vi.mocked(mockRes.send!).mock.calls[0][0]).toContain('Invalid request received');
   });
 
+  it.each([RequestType.PULL, RequestType.DEFAULT])(
+    'should not forward a receive-pack request the chain processed as %s',
+    async (type) => {
+      vi.spyOn(helper, 'processUrlPath').mockReturnValue({
+        gitPath: '/finos/git-proxy.git/git-receive-pack',
+        repoPath: 'github.com',
+      });
+      vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
+      vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type,
+        error: false,
+        blocked: false,
+      } as Action);
+      const forward = vi.spyOn(http, 'request');
+
+      await handler(mockReq as Request, mockRes as Response, nextMock);
+
+      expect(nextMock).not.toHaveBeenCalled();
+      expect(forward).not.toHaveBeenCalled();
+      const sent = Buffer.concat([
+        ...writes,
+        ...vi.mocked(mockRes.send!).mock.calls.map((c) => Buffer.from(String(c[0]))),
+      ]).toString();
+      expect(sent).toContain('receive-pack was not processed as a push');
+    },
+  );
+
   it('should send a buffered error response when the chain blocked without streaming', async () => {
     vi.spyOn(helper, 'processUrlPath').mockReturnValue({
       gitPath: '/finos/git-proxy.git/git-receive-pack',
@@ -990,6 +1055,7 @@ describe('createReceivePackHandler', () => {
     });
     vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
     vi.spyOn(chain, 'executeChain').mockResolvedValue({
+      type: RequestType.PUSH,
       error: false,
       blocked: true,
       blockedMessage: 'Push blocked by policy',
@@ -1040,6 +1106,7 @@ describe('createReceivePackHandler', () => {
     });
     vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
     vi.spyOn(chain, 'executeChain').mockResolvedValue({
+      type: RequestType.PUSH,
       error: false,
       blocked: true,
       blockedMessage: 'Push queued for approval',
@@ -1097,6 +1164,7 @@ describe('createReceivePackHandler', () => {
 
     it('should not forward an allowed push upstream', async () => {
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: false,
         blocked: false,
       } as Action);
@@ -1117,6 +1185,7 @@ describe('createReceivePackHandler', () => {
 
     it('should not send a buffered rejection', async () => {
       vi.spyOn(chain, 'executeChain').mockResolvedValue({
+        type: RequestType.PUSH,
         error: true,
         blocked: false,
         errorMessage: 'Client disconnected before the DLP scan completed',
@@ -1153,6 +1222,7 @@ describe('createReceivePackHandler', () => {
     });
     vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
     vi.spyOn(chain, 'executeChain').mockResolvedValue({
+      type: RequestType.PUSH,
       error: false,
       blocked: true,
       blockedMessage: 'Push blocked by policy',
@@ -1173,6 +1243,7 @@ describe('createReceivePackHandler', () => {
     });
     vi.spyOn(helper, 'validGitRequest').mockReturnValue(true);
     vi.spyOn(chain, 'executeChain').mockResolvedValue({
+      type: RequestType.PUSH,
       error: true,
       blocked: false,
       errorMessage: 'stop here',
@@ -1362,6 +1433,7 @@ describe('receive-pack route wiring', () => {
 
   it('should send a single buffered response when the chain did not stream', async () => {
     vi.spyOn(chain, 'executeChain').mockResolvedValue({
+      type: RequestType.PUSH,
       error: false,
       blocked: true,
       blockedMessage: 'Push blocked by policy',
@@ -1436,6 +1508,31 @@ describe('proxy route helpers', () => {
       const res = validGitRequest('/git-upload-pack', {
         'user-agent': 'git/2.40.0',
         accept: 'application/json',
+      });
+      expect(res).toBe(false);
+    });
+
+    it('should return true for /git-receive-pack with the receive-pack content type', () => {
+      const res = validGitRequest('/git-receive-pack', {
+        'user-agent': 'git/2.40.0',
+        accept: 'application/x-git-receive-pack-result',
+        'content-type': 'application/x-git-receive-pack-request',
+      });
+      expect(res).toBe(true);
+    });
+
+    it.each([
+      undefined,
+      '',
+      'application/x-git-receive-pack-request; charset=utf-8',
+      'application/x-git-receive-pack-requestx',
+      'application/x-git-upload-pack-request',
+      'text/plain',
+    ])('should return false for /git-receive-pack with content type %j', (contentType) => {
+      const res = validGitRequest('/git-receive-pack', {
+        'user-agent': 'git/2.40.0',
+        accept: 'application/x-git-receive-pack-result',
+        'content-type': contentType,
       });
       expect(res).toBe(false);
     });

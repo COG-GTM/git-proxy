@@ -20,6 +20,8 @@ import parseDiff, { File } from 'parse-diff';
 
 import { Action, Step } from '../../actions';
 import { getCommitConfig, getPrivateOrganizations } from '../../../config';
+import { getErrorMessage } from '../../../utils/errors';
+import { runGit } from './pushedCommits';
 
 const BLOCK_TYPE = {
   LITERAL: 'Offending Literal',
@@ -164,6 +166,38 @@ const collectMatches = (parsedDiff: File[], combinedMatches: CombinedMatch[]): M
   return result;
 };
 
+/**
+ * The patch each pushed commit introduces. A merge commit is shown as its
+ * remerge diff: only what the merge itself changed relative to an automatic
+ * merge of its parents, so content hidden in a conflict resolution is scanned
+ * without rescanning everything the merged branches already contained.
+ * @param {Action} action The push, with pushedCommits derived from the repository
+ * @return {Promise<string>} Concatenated patches, or '' when there are no commits
+ */
+const getCommitPatches = async (action: Action): Promise<string> => {
+  if (!action.pushedCommits) {
+    throw new Error('the pushed commits have not been read from the repository');
+  }
+  if (action.pushedCommits.length === 0) {
+    return '';
+  }
+  return runGit(
+    `${action.proxyGitPath}/${action.repoName}`,
+    [
+      'log',
+      '--no-walk=unsorted',
+      '--stdin',
+      '--format=',
+      '--patch',
+      '--diff-merges=remerge',
+      '--no-color',
+      '--no-ext-diff',
+      '--no-textconv',
+    ],
+    action.pushedCommits.join('\n') + '\n',
+  );
+};
+
 const formatMatches = (matches: Match[]) => {
   return matches.map((match, index) => {
     return `---------------------------------- #${index + 1} ${match.type} ------------------------------
@@ -179,7 +213,23 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
 
   const { steps, commitFrom, commitTo } = action;
   step.log(`Scanning diff: ${commitFrom}:${commitTo}`);
-  const diff = action.diff ?? steps.find((s) => s.stepName === 'diff')?.content;
+  const netDiff = action.diff ?? steps.find((s) => s.stepName === 'diff')?.content;
+
+  // The net diff hides content added and removed again within the push, so each
+  // pushed commit's own changes are scanned as well.
+  let commitPatches: string;
+  try {
+    commitPatches = await getCommitPatches(action);
+  } catch (error: unknown) {
+    step.setError(
+      `Your push has been blocked because the pushed commits could not be scanned: ${getErrorMessage(error)}`,
+    );
+    action.addStep(step);
+    return action;
+  }
+  step.log(`Scanning ${action.pushedCommits?.length ?? 0} pushed commit(s) individually`);
+  const diff =
+    typeof netDiff === 'string' && commitPatches ? `${netDiff}\n${commitPatches}` : netDiff;
 
   const diffViolations = getDiffViolations(diff, action.project, step);
 

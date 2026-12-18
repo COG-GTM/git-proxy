@@ -103,6 +103,8 @@ describe('Force Push Integration Test', () => {
           authorEmail: 'test@example.com',
         },
       ];
+      action.pushedCommits = [rebasedCommitSHA];
+      action.diffBase = action.commitFrom;
 
       const afterGetDiff = await getDiff(req, action);
       expect(afterGetDiff.steps.length).toBeGreaterThan(0);
@@ -149,6 +151,8 @@ describe('Force Push Integration Test', () => {
           authorEmail: 'test@example.com',
         },
       ];
+      action.pushedCommits = [rebasedCommitSHA];
+      action.diffBase = action.commitFrom;
 
       const afterGetDiff = await getDiff(req, action);
       expect(afterGetDiff.steps.length).toBeGreaterThan(0);
@@ -166,6 +170,7 @@ describe('Force Push Integration Test', () => {
       );
 
       // scanDiff should not block on missing diff due to error
+      afterGetDiff.pushedCommits = [];
       const afterScanDiff = await scanDiff(req, afterGetDiff);
       const scanStep = afterScanDiff.steps.find((s: Step) => s.stepName === 'scanDiff');
 
@@ -181,6 +186,7 @@ describe('Force Push Integration Test', () => {
         Date.now(),
         'test/repo.git',
       );
+      action.pushedCommits = [];
 
       const result = await scanDiff(req, action);
 

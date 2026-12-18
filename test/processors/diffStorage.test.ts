@@ -24,6 +24,12 @@ import { exec as scanDiff } from '../../src/proxy/processors/push-action/scanDif
 const { gitDiff } = vi.hoisted(() => ({ gitDiff: vi.fn() }));
 
 vi.mock('simple-git', () => ({ simpleGit: () => ({ diff: gitDiff }) }));
+vi.mock('../../src/proxy/processors/push-action/pushedCommits', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../src/proxy/processors/push-action/pushedCommits')
+  >()),
+  runGit: vi.fn().mockResolvedValue(''),
+}));
 vi.mock('../../src/config', () => ({
   getCommitConfig: () => ({ diff: { block: { literals: ['BLOCKED_MARKER'] } } }),
   getPrivateOrganizations: () => [],
@@ -50,6 +56,8 @@ const makeAction = () => {
   action.commitFrom = 'a'.repeat(40);
   action.commitTo = 'b'.repeat(40);
   action.commitData = [SAMPLE_COMMIT];
+  action.pushedCommits = [action.commitTo];
+  action.diffBase = action.commitFrom;
   return action;
 };
 

@@ -21,6 +21,7 @@ import { compactPush, restorePush } from '../pushStorage';
 import { PushQuery } from '../types';
 export { getRepoPushRollupsByCanonicalUrl, rebuildRepoPushRollups } from './repoActivity';
 import { query, withTransaction } from './helper';
+import { isPushPending, PushNotPendingError } from '../pushState';
 
 const defaultPushQuery: Partial<PushQuery> = {
   error: false,
@@ -152,7 +153,7 @@ export const writeAudit = async (action: Action): Promise<void> => {
 };
 
 /**
- * Load a push, apply `mutate`, and persist the result atomically. The row is
+ * Load a pending push, apply `mutate`, and persist the result atomically. The row is
  * read with `FOR UPDATE` inside a transaction, so two concurrent decisions on
  * the same push (or a step-result write from the proxy racing a reviewer's
  * decision) serialise instead of the later write silently discarding the
@@ -168,6 +169,11 @@ const mutatePush = async (id: string, mutate: (action: Action) => void): Promise
       throw new Error(`push ${id} not found`);
     }
     const action = rowToAction(result.rows[0]);
+    // The row is locked, so this check and the update below are atomic with
+    // respect to any other decision on the same push.
+    if (!isPushPending(action)) {
+      throw new PushNotPendingError(id);
+    }
     mutate(action);
     const { text, values } = buildAuditUpsert(action);
     await client.query(text, values);

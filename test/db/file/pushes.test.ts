@@ -32,6 +32,7 @@ describe('File DB - Pushes', () => {
       const pushId = 'test-push-123';
       const mockPush = {
         id: pushId,
+        blocked: true,
         authorised: false,
         canceled: false,
         rejected: false,

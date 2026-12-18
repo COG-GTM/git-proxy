@@ -128,6 +128,7 @@ describe('Scan commit diff', () => {
 
   it('prefers action.diff over diff step content if both exist', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     action.setDiff(generateDiff('AKIAIOSFODNN7EXAMPLE')); // AWS key in action.diff (should trigger block)
     const harmlessStep = generateDiffStep('harmless content without key');
     action.steps = [harmlessStep];
@@ -141,6 +142,7 @@ describe('Scan commit diff', () => {
 
   it('should block push when diff includes AWS Access Key ID', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     const diffStep = generateDiffStep(generateDiff('AKIAIOSFODNN7EXAMPLE'));
     action.steps = [diffStep];
     action.setCommit('38cdc3e', '8a9c321');
@@ -156,6 +158,7 @@ describe('Scan commit diff', () => {
   // Formatting tests
   it('should block push when diff includes multiple AWS Access Keys', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     const diffStep = generateDiffStep(generateMultiLineDiff());
     action.steps = [diffStep];
     action.setCommit('8b97e49', 'de18d43');
@@ -171,6 +174,7 @@ describe('Scan commit diff', () => {
 
   it('should block push when diff includes multiple AWS Access Keys and blocked literal with appropriate message', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     const diffStep = generateDiffStep(generateMultiLineDiffWithLiteral());
     action.steps = [diffStep];
     action.setCommit('8b97e49', 'de18d43');
@@ -189,6 +193,7 @@ describe('Scan commit diff', () => {
 
   it('should block push when diff includes Google Cloud Platform API Key', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     const diffStep = generateDiffStep(generateDiff('AIza0aB7Z4Rfs23MnPqars81yzu19KbH72zaFda'));
     action.steps = [diffStep];
     action.commitFrom = '38cdc3e';
@@ -202,6 +207,7 @@ describe('Scan commit diff', () => {
 
   it('should block push when diff includes GitHub Personal Access Token', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     const diffStep = generateDiffStep(
       generateDiff(`ghp_${crypto.randomBytes(36).toString('hex')}`),
     );
@@ -215,6 +221,7 @@ describe('Scan commit diff', () => {
 
   it('should block push when diff includes GitHub Fine Grained Personal Access Token', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     const diffStep = generateDiffStep(
       generateDiff(`github_pat_1SMAGDFOYZZK3P9ndFemen_${crypto.randomBytes(59).toString('hex')}`),
     );
@@ -230,6 +237,7 @@ describe('Scan commit diff', () => {
 
   it('should block push when diff includes GitHub Actions Token', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     const diffStep = generateDiffStep(
       generateDiff(`ghs_${crypto.randomBytes(20).toString('hex')}`),
     );
@@ -245,6 +253,7 @@ describe('Scan commit diff', () => {
 
   it('should block push when diff includes JSON Web Token (JWT)', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     const diffStep = generateDiffStep(
       generateDiff(
         `eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ1cm46Z21haWwuY29tOmNsaWVudElkOjEyMyIsInN1YiI6IkphbmUgRG9lIiwiaWF0IjoxNTIzOTAxMjM0LCJleHAiOjE1MjM5ODc2MzR9.s5_hA8hyIT5jXfU9PlXJ-R74m5F_aPcVEFJSV-g-_kX`,
@@ -263,6 +272,7 @@ describe('Scan commit diff', () => {
   it('should block push when diff includes blocked literal', async () => {
     for (const literal of blockedLiterals) {
       const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+      action.pushedCommits = [];
       const diffStep = generateDiffStep(generateDiff(literal));
       action.steps = [diffStep];
       action.commitFrom = '38cdc3e';
@@ -277,6 +287,7 @@ describe('Scan commit diff', () => {
 
   it('should allow push when no diff is present (legitimate empty diff)', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     action.steps = [generateDiffStep(null)];
 
     const result = await processor.exec({} as Request, action);
@@ -287,6 +298,7 @@ describe('Scan commit diff', () => {
 
   it('should block push when diff is not a string', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     action.steps = [generateDiffStep(1337 as unknown as string)];
 
     const { error, errorMessage } = await processor.exec({} as Request, action);
@@ -297,6 +309,7 @@ describe('Scan commit diff', () => {
 
   it('should allow push when diff has no secrets or sensitive information', async () => {
     const action = new Action('1', 'type', 'method', 1, 'test/repo.git');
+    action.pushedCommits = [];
     action.steps = [generateDiffStep(generateDiff(''))];
     action.commitFrom = '38cdc3e';
     action.commitTo = '8a9c321';
@@ -314,6 +327,7 @@ describe('Scan commit diff', () => {
       1,
       'https://github.com/private-org-test/repo.git', // URL needs to be parseable AND exist in DB
     );
+    action.pushedCommits = [];
     const diffStep = generateDiffStep(generateDiff('AKIAIOSFODNN7EXAMPLE'));
     action.steps = [diffStep];
 

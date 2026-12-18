@@ -44,6 +44,9 @@ import { attachRepoActivityTabCounts } from './repoActivityMerge';
 import { collectUserProfileEmailVariants } from './userProfilePushQuery';
 import { activityPrimaryStatusFromFlags } from '../activity/activityPrimaryStatus';
 import { normaliseScmLogin } from './helper';
+import { isPushPending } from './pushState';
+
+export { isPushPending, PushNotPendingError } from './pushState';
 
 let _sink: Sink | null = null;
 
@@ -196,19 +199,26 @@ export const canUserApproveRejectPush = async (id: string, user: string) => {
   }
 };
 
+/**
+ * Only the user who made the push (as verified when the push was received) or
+ * an administrator may cancel it, and only while it is still pending review.
+ */
 export const canUserCancelPush = async (id: string, user: string) => {
   const action = await getPush(id);
-  if (!action) {
+  if (!action || !isPushPending(action) || !user) {
     return false;
   }
 
-  const isAllowed = await isUserPushAllowed(action.url, user);
-
-  if (isAllowed) {
+  const isPusher =
+    action.pusherVerified === true &&
+    typeof action.user === 'string' &&
+    action.user.toLowerCase() === user.toLowerCase();
+  if (isPusher) {
     return true;
-  } else {
-    return false;
   }
+
+  const account = await findUser(user);
+  return account?.admin === true;
 };
 
 export const runMigrations = (): Promise<void> => applyMigrations(start(), migrations);

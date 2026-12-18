@@ -15,27 +15,43 @@
  */
 
 import path from 'path';
-import { Action, PushType, Step } from '../../actions';
-import { spawnSync } from 'child_process';
-import { EMPTY_COMMIT_HASH } from '../../constants';
 import { Request } from 'express';
-import { getErrorMessage } from '../../../utils/errors';
 
+import { Action, PushType, Step } from '../../actions';
+import { getErrorMessage } from '../../../utils/errors';
+import { isValidGitObjectId } from '../pre-processor/parsePush';
+import { pushedRevisionArgs, runGitSync } from './pushedCommits';
+
+const OBJECT_TYPES = new Set(['commit', 'tree', 'blob', 'tag']);
+const MAX_LISTED_OBJECTS = 20;
+
+const lines = (out: Buffer): string[] => out.toString('utf8').split('\n').filter(Boolean);
+
+/**
+ * Every object in the pushed pack must be part of what the push introduces, so
+ * a reviewer sees everything that reaches the remote. Objects (commits, trees,
+ * blobs and tags) that nothing in the pushed range references are rejected. The
+ * only exception is objects of the commits the push builds on: receive-pack
+ * appends those to complete a thin pack, and they already exist on the remote.
+ *
+ * Any git failure blocks the push: a partial object listing cannot be trusted.
+ */
 const exec = async (_req: Request, action: Action): Promise<Action> => {
   const step = new Step('checkHiddenCommits');
 
   try {
-    const repoPath = `${action.proxyGitPath}/${action.repoName}`;
-
-    const oldOid = action.commitFrom;
-    const newOid = action.commitTo;
-    if (!oldOid || !newOid) {
+    if (!action.proxyGitPath || !action.repoName) {
+      throw new Error('proxyGitPath and repoName must be defined');
+    }
+    if (!action.commitFrom || !action.commitTo) {
       throw new Error('Both action.commitFrom and action.commitTo must be defined');
     }
+    if (!action.pushedCommits) {
+      throw new Error('The pushed commits have not been read from the repository');
+    }
+    const repoPath = path.join(action.proxyGitPath, action.repoName);
 
-    const isTagPush = action.actionType === PushType.TAG;
-
-    if (isTagPush && !action.newIdxFiles?.length) {
+    if (action.actionType === PushType.TAG && !action.newIdxFiles?.length) {
       const packMeta = action.steps.find((s) => s.stepName === 'parsePackFile')?.content?.meta;
       const onlyTagObjects = packMeta?.entries === (action.tagData?.length ?? 0);
       if (!onlyTagObjects) {
@@ -47,74 +63,70 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
       }
     }
 
-    // build introducedCommits set
-    const introducedCommits = new Set<string>();
-    const revRange = oldOid === EMPTY_COMMIT_HASH || isTagPush ? newOid : `${oldOid}..${newOid}`;
-    const revList = spawnSync('git', ['rev-list', revRange], { cwd: repoPath, encoding: 'utf-8' })
-      .stdout.trim()
-      .split('\n')
-      .filter(Boolean);
-    revList.forEach((sha) => introducedCommits.add(sha));
-
-    // The parent commit (commitFrom) is already present on the remote by
-    // definition, so it is never a "hidden" commit even when it appears in the
-    // pushed pack. In practice `git receive-pack` can write the already-present
-    // base into its own pack, which writePack then records in newIdxFiles; that
-    // base is not part of the exclusive commitFrom..commitTo range and would
-    // otherwise be flagged as unreferenced. Only the parent is exempted here, so
-    // a genuinely hidden commit (one built on an unapproved base) is still detected.
-    if (oldOid !== EMPTY_COMMIT_HASH) {
-      introducedCommits.add(oldOid);
-    }
-    step.log(`Total introduced commits: ${introducedCommits.size}`);
-
-    // build packCommits set
     const packPath = path.join('.git', 'objects', 'pack');
-    const packCommits = new Set<string>();
-    (action.newIdxFiles || []).forEach((idxFile) => {
-      const idxPath = path.join(packPath, idxFile);
-      const out = spawnSync('git', ['verify-pack', '-v', idxPath], {
-        cwd: repoPath,
-        encoding: 'utf-8',
-      })
-        .stdout.trim()
-        .split('\n');
-      out.forEach((line) => {
-        const [sha, type] = line.split(/\s+/);
-        if (type === 'commit') packCommits.add(sha);
-      });
-    });
-    step.log(`Total commits in the pack: ${packCommits.size}`);
+    const packObjects = new Set<string>();
+    for (const idxFile of action.newIdxFiles ?? []) {
+      for (const line of lines(
+        runGitSync(repoPath, ['verify-pack', '-v', path.join(packPath, idxFile)]),
+      )) {
+        const [id, type] = line.split(/\s+/);
+        if (OBJECT_TYPES.has(type) && isValidGitObjectId(id)) packObjects.add(id);
+      }
+    }
+    step.log(`Total objects in the pack: ${packObjects.size}`);
 
-    // subset check
-    const isSubset = [...packCommits].every((sha) => introducedCommits.has(sha));
-    if (!isSubset) {
-      // build detailed lists
-      const [referenced, unreferenced] = [...packCommits].reduce<[string[], string[]]>(
-        ([ref, unref], sha) =>
-          introducedCommits.has(sha) ? [[...ref, sha], unref] : [ref, [...unref, sha]],
-        [[], []],
+    const introduced = new Set<string>();
+    const edges: string[] = [];
+    for (const line of lines(
+      runGitSync(repoPath, [
+        'rev-list',
+        '--objects',
+        '--objects-edge',
+        ...pushedRevisionArgs(action),
+      ]),
+    )) {
+      const id = line.split(' ')[0];
+      if (id.startsWith('-')) edges.push(id.slice(1));
+      else introduced.add(id);
+    }
+    step.log(`Total introduced objects: ${introduced.size}`);
+
+    let unreferenced = [...packObjects].filter((id) => !introduced.has(id));
+    if (unreferenced.length && edges.length) {
+      const base = new Set(
+        lines(
+          runGitSync(
+            repoPath,
+            ['rev-list', '--objects', '--no-walk', '--stdin'],
+            edges.join('\n') + '\n',
+          ),
+        ).map((line) => line.split(' ')[0]),
       );
+      unreferenced = unreferenced.filter((id) => !base.has(id));
+    }
 
-      step.log(`Referenced commits: ${referenced.length}`);
-      step.log(`Unreferenced commits: ${unreferenced.length}`);
-
+    if (unreferenced.length) {
+      step.log(`Referenced objects: ${packObjects.size - unreferenced.length}`);
+      step.log(`Unreferenced objects: ${unreferenced.length}`);
+      const listed = unreferenced.slice(0, MAX_LISTED_OBJECTS).join(', ');
+      const more = unreferenced.length > MAX_LISTED_OBJECTS ? ', ...' : '';
       step.setError(
-        `Unreferenced commits in pack (${unreferenced.length}): ${unreferenced.join(', ')}.\n` +
-          `This usually happens when a branch was made from a commit that hasn't been approved and pushed to the remote.\n` +
+        `Unreferenced objects in pack (${unreferenced.length}): ${listed}${more}.\n` +
+          `This usually happens when a branch was made from a commit that hasn't been approved and pushed to the remote, ` +
+          `or when the pack carries objects that the pushed commits do not reference.\n` +
           `Please rebase the branch and push again.`,
       );
       action.error = true;
-      step.setContent(`Referenced: ${referenced.length}, Unreferenced: ${unreferenced.length}`);
+      step.setContent(
+        `Referenced: ${packObjects.size - unreferenced.length}, Unreferenced: ${unreferenced.length}`,
+      );
     } else {
-      // all good, no logging of individual SHAs needed
-      step.log('All pack commits are referenced in the introduced range.');
-      step.setContent(`All ${packCommits.size} pack commits are within introduced commits.`);
+      step.log('All pack objects are referenced by the introduced range.');
+      step.setContent(`All ${packObjects.size} pack objects are within the introduced objects.`);
     }
   } catch (error: unknown) {
     const msg = getErrorMessage(error);
-    step.setError(msg);
-    throw error;
+    step.setError(`Unable to verify the pushed objects: ${msg}`);
   } finally {
     action.addStep(step);
   }

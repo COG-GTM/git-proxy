@@ -1533,7 +1533,7 @@ describe('parsePackFile', () => {
       );
     });
 
-    it('should compute the id from the raw ref-line oids even when commitFrom is rewritten for a new branch', async () => {
+    it('should compute the id from the raw ref-line oids for a new branch', async () => {
       const ref = 'refs/heads/feature/new-branch';
       const parent = 'c'.repeat(40);
       const commitContent =
@@ -1549,9 +1549,9 @@ describe('parsePackFile', () => {
 
       const parsed = await parseWithRealAction(REPO_1_URL, body);
 
-      // parsePush rewrites commitFrom to the parent of the last commit in the pack
-      expect(parsed.commitFrom).toBe(parent);
-      expect(parsed.commitFrom).not.toBe(EMPTY_COMMIT_HASH);
+      // the base of a new branch is never taken from the pack: getPushedCommits
+      // derives it from the repository once the pack has been written
+      expect(parsed.commitFrom).toBe(EMPTY_COMMIT_HASH);
       // id still derived from the raw values on the ref line
       expect(parsed.id).toBe(
         buildPushId({
