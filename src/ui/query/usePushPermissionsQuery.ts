@@ -22,18 +22,20 @@ type PushPermissions = { canCancel: boolean; canApproveReject: boolean };
 
 const DEFAULT_PERMISSIONS: PushPermissions = { canCancel: true, canApproveReject: true };
 
+export const pushPermissionsQueryOptions = (id: string | undefined) => ({
+  queryKey: pushQueryKeys.permissions(id ?? ''),
+  queryFn: async () => {
+    const result = await getPushPermissions(id!);
+    if (result.success && result.data) {
+      return result.data;
+    }
+    return DEFAULT_PERMISSIONS;
+  },
+  enabled: Boolean(id),
+  // a placeholder, not cached data: the permissions are always fetched
+  placeholderData: DEFAULT_PERMISSIONS,
+});
+
 export function usePushPermissionsQuery(id: string | undefined) {
-  return useQuery<PushPermissions>({
-    queryKey: pushQueryKeys.permissions(id ?? ''),
-    queryFn: async () => {
-      const result = await getPushPermissions(id!);
-      if (result.success && result.data) {
-        return result.data;
-      }
-      return DEFAULT_PERMISSIONS;
-    },
-    enabled: Boolean(id),
-    // a placeholder, not cached data: the permissions are always fetched
-    placeholderData: DEFAULT_PERMISSIONS,
-  });
+  return useQuery<PushPermissions>(pushPermissionsQueryOptions(id));
 }
