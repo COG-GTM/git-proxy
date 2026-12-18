@@ -444,7 +444,11 @@ export class ConfigLoader extends EventEmitter {
     let branch = source.branch;
     if (!branch) {
       try {
-        await execFileAsync('git', ['remote', 'set-head', 'origin', '--auto'], gitOptions);
+        await execFileAsync(
+          'git',
+          [...NO_PLAINTEXT_HTTP, 'remote', 'set-head', 'origin', '--auto'],
+          gitOptions,
+        );
         const { stdout } = await execFileAsync(
           'git',
           ['symbolic-ref', 'refs/remotes/origin/HEAD'],
