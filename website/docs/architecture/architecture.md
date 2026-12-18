@@ -76,12 +76,12 @@ Executed when a user makes a `git push` to GitProxy. These are the actions in `p
 
 - [`parsePush`](processors.md#parsepush)
 - [`resolveUserFromToken`](processors.md#resolveuserfromtoken)
-- [`checkEmptyBranch`](processors.md#checkemptybranch)
 - [`checkRepoInAuthorisedList`](processors.md#checkrepoinauthorisedlist)
 - [`checkUserPushPermission`](processors.md#checkuserpushpermission)
 - [`pullRemote`](processors.md#pullremote)
 - [`writePack`](processors.md#writepack)
 - [`getPushedCommits`](processors.md#getpushedcommits)
+- [`checkEmptyBranch`](processors.md#checkemptybranch)
 - [`checkCommitMessages`](processors.md#checkcommitmessages)
 - [`checkAuthorEmails`](processors.md#checkauthoremails)
 - [`checkHiddenCommits`](processors.md#checkhiddencommits)

@@ -35,7 +35,6 @@ import { createProgressWriter } from './sideband';
 
 const branchPushChainElements: ChainElement[] = [
   proc.push.resolveUserFromToken,
-  proc.push.checkEmptyBranch,
   proc.push.checkRepoInAuthorisedList,
   PushPhase.AFTER_PERMISSIONS,
   proc.push.checkUserPushPermission,
@@ -43,6 +42,8 @@ const branchPushChainElements: ChainElement[] = [
   proc.push.writePack,
   // every commit check below uses the commits derived from the repository here
   proc.push.getPushedCommits,
+  // needs the commits read from the repository: a pack may store them all as deltas
+  proc.push.checkEmptyBranch,
   proc.push.checkMessages,
   proc.push.checkAuthorEmails,
   PushPhase.AFTER_CHECKOUT,
