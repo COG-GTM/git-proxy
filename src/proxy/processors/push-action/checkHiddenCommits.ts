@@ -107,30 +107,52 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
       unreferenced = unreferenced.filter((id) => !base.has(id));
     }
 
-    const unreferencedCommits = unreferenced.filter((id) => packObjects.get(id) === 'commit');
-    if (unreferencedCommits.length) {
-      const [, ...remoteRefs] = pushedRevisionArgs(action);
-      const notOnRemote = new Set(
-        lines(
-          runGitSync(
-            repoPath,
-            ['rev-list', '--stdin', ...remoteRefs],
-            unreferencedCommits.join('\n') + '\n',
-          ),
-        ),
-      );
-      const onRemote = unreferencedCommits.filter((id) => !notOnRemote.has(id));
-      if (onRemote.length) {
-        const known = new Set(
+    if (unreferenced.length) {
+      const packCommits = [...packObjects]
+        .filter(([, type]) => type === 'commit')
+        .map(([id]) => id);
+      // the commits the client built its pack on: a thin pack's delta bases come from their trees
+      const clientBases = packCommits.length
+        ? lines(
+            runGitSync(
+              repoPath,
+              ['rev-list', '--no-walk=unsorted', '--parents', '--stdin'],
+              packCommits.join('\n') + '\n',
+            ),
+          )
+            .flatMap((line) => line.split(' ').slice(1))
+            .filter((id) => !packObjects.has(id))
+        : [];
+      const candidates = [
+        ...new Set([
+          ...unreferenced.filter((id) => packObjects.get(id) === 'commit'),
+          ...clientBases,
+        ]),
+      ];
+      if (candidates.length) {
+        const [, ...remoteRefs] = pushedRevisionArgs(action);
+        const notOnRemote = new Set(
           lines(
             runGitSync(
               repoPath,
-              ['rev-list', '--objects', '--no-walk', '--stdin'],
-              onRemote.join('\n') + '\n',
+              ['rev-list', '--stdin', ...remoteRefs],
+              candidates.join('\n') + '\n',
             ),
-          ).map((line) => line.split(' ')[0]),
+          ),
         );
-        unreferenced = unreferenced.filter((id) => !known.has(id));
+        const onRemote = candidates.filter((id) => !notOnRemote.has(id));
+        if (onRemote.length) {
+          const known = new Set(
+            lines(
+              runGitSync(
+                repoPath,
+                ['rev-list', '--objects', '--no-walk', '--stdin'],
+                onRemote.join('\n') + '\n',
+              ),
+            ).map((line) => line.split(' ')[0]),
+          );
+          unreferenced = unreferenced.filter((id) => !known.has(id));
+        }
       }
     }
 

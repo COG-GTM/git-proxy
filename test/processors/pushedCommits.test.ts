@@ -305,6 +305,33 @@ describe('push contents derived from the repository', () => {
     expect(action.pushedCommits).not.toContain(sideOlder);
   });
 
+  it('accepts a thin-pack base object from a commit the pack builds on', async () => {
+    git(client, ['checkout', '-q', '-b', 'side-moved', base]);
+    const changed = commitFile(client, 'src/app.txt', 'v2\n', 'change app');
+    const onSide = commitFile(client, 'src/other.txt', 'o\n', 'other');
+    commitFile(client, 'src/other.txt', 'o2\n', 'newer');
+    git(client, ['push', '-q', 'origin', 'side-moved']);
+    git(path.join(proxyGitPath, 'repo.git'), ['fetch', '-q', 'origin']);
+    git(client, ['checkout', '-q', '-b', 'from-old-side', onSide]);
+    const tip = commitFile(client, 'src/n.txt', 'n\n', 'new work');
+    // the client resends the side commits and the base blob a delta was made against
+    const baseBlob = gitText(client, ['rev-parse', `${base}:src/app.txt`]);
+    const ids = gitText(client, ['rev-list', '--objects', tip, '--not', base])
+      .split('\n')
+      .map((l) => l.split(' ')[0]);
+    const pack = git(client, ['pack-objects', '--stdout'], [...ids, baseBlob].join('\n') + '\n');
+
+    const body = receivePackBody(EMPTY_COMMIT_HASH, tip, 'refs/heads/from-old-side', pack);
+    const action = await runChain(
+      makeAction(EMPTY_COMMIT_HASH, tip, 'refs/heads/from-old-side', body),
+      body,
+    );
+
+    expect(stepError(action, 'checkHiddenCommits')).toBeFalsy();
+    expect(action.pushedCommits).toEqual([tip]);
+    expect(action.pushedCommits).not.toContain(changed);
+  });
+
   it('scans each pushed commit, not only the net diff', async () => {
     git(client, ['checkout', '-q', '-b', 'scrubbed']);
     commitFile(client, 'src/app.txt', `v1\n${SECRET}\n`, 'add secret');
