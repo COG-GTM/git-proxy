@@ -22,6 +22,7 @@ import { EMPTY_COMMIT_HASH, EMPTY_TREE_HASH } from '../../constants';
 import { getErrorMessage } from '../../../utils/errors';
 import { isValidGitObjectId, parseCommitContent, getTagData } from '../pre-processor/parsePush';
 import { CommitContent } from '../types';
+import { TagData } from '../../../types/models';
 import { pushedRevisionArgs, readObjects, runGitSync } from './pushedCommits';
 
 /**
@@ -67,11 +68,11 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
           'Lightweight (non-annotated) tags are not supported. Please use "git tag -a" to create an annotated tag.',
         );
       }
-      action.tagData = [getTagData({ content: tag.content } as CommitContent)];
+      action.tagData = readTagChain(repoPath, tag.content);
     }
 
     action.pushedCommits = ids;
-    action.commitData = commits.map((commit) => commit.data);
+    action.commitData = commits.map((commit) => ({ ...commit.data, sha: commit.id }));
     action.diffBase = findDiffBase(repoPath, action, commits);
 
     if (
@@ -91,6 +92,25 @@ const exec = async (_req: Request, action: Action): Promise<Action> => {
     action.addStep(step);
   }
   return action;
+};
+
+const MAX_TAG_NESTING = 10;
+
+/** The pushed tag and every tag it points to in turn, so each annotation is checked. */
+const readTagChain = (repoPath: string, content: string): TagData[] => {
+  const chain = [getTagData({ content } as CommitContent)];
+  while (chain[chain.length - 1].type === 'tag') {
+    const target = chain[chain.length - 1].object;
+    if (chain.length > MAX_TAG_NESTING || !target || !isValidGitObjectId(target)) {
+      throw new Error('unsupported nested tag');
+    }
+    const [inner] = readObjects(repoPath, [target]);
+    if (inner.type !== 'tag') {
+      throw new Error(`object ${target} is not a tag`);
+    }
+    chain.push(getTagData({ content: inner.content } as CommitContent));
+  }
+  return chain;
 };
 
 const findDiffBase = (

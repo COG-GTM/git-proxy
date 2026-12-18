@@ -316,6 +316,7 @@ describe('push contents derived from the repository', () => {
 
     expect(action.error).toBe(false);
     expect(action.pushedCommits).toEqual([tip]);
+    expect(action.commitData?.map((c) => c.sha)).toEqual([tip]);
     expect(action.tagData?.[0].tagName).toBe('v1');
     expect(action.diffBase).toBe(base);
 
@@ -324,6 +325,29 @@ describe('push contents derived from the repository', () => {
     expect(action.diff).toContain(SECRET);
     await scanDiff(req, action);
     expect(action.error).toBe(true);
+  });
+
+  it('reads the annotation of every tag in a nested tag push', async () => {
+    git(client, ['tag', '-a', 'inner', '-m', 'inner annotation', base]);
+    const inner = gitText(client, ['rev-parse', 'inner']);
+    git(client, ['tag', '-a', 'outer', '-m', 'outer annotation', inner]);
+    const outer = gitText(client, ['rev-parse', 'outer']);
+    const body = receivePackBody(
+      EMPTY_COMMIT_HASH,
+      outer,
+      'refs/tags/outer',
+      thinPack(client, outer, [base]),
+    );
+    const action = await runChain(
+      makeAction(EMPTY_COMMIT_HASH, outer, 'refs/tags/outer', body),
+      body,
+    );
+
+    expect(action.error).toBe(false);
+    expect(action.tagData?.map((t) => [t.tagName, t.message.trim()])).toEqual([
+      ['outer', 'outer annotation'],
+      ['inner', 'inner annotation'],
+    ]);
   });
 
   it('finds no new commits for a tag of a commit already on the remote', async () => {
