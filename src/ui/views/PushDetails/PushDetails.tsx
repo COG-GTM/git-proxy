@@ -257,7 +257,10 @@ const PushDetails = () => {
   const repoBranch = trimPrefixRefsHeads(push.branch ?? '');
   const repoUrl = push.url;
   const repoWebUrl = trimTrailingDotGit(repoUrl);
-  const pendingActions = !(push.canceled || push.rejected || push.authorised);
+  // mirrors the service's pending predicate: review actions on anything else return 409
+  const pendingActions =
+    push.blocked === true &&
+    !(push.canceled || push.rejected || push.authorised || push.error || push.autoRejected);
   const { canCancel, canApproveReject } = permissions;
 
   /** `commitTo` may not exist on the remote until the push has been approved and completed through the proxy. */
