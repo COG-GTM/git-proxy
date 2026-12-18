@@ -328,7 +328,7 @@ Setting `isCollectible` to `true` allows for a better user experience, as users 
 
 Currently, `chains` are only available for `PushActionPlugin`. By default, plugins run for _both_ branch pushes and tag pushes. However, you can fine-tune which chains to execute on, by passing in a `PushChainName[]` as follows: `chains: ['tag', 'branch']`.
 
-The phase must exist on the chain to be valid. For example, a diff scanner plugin would have to set the phase to `AFTER_DIFF` and `chains: ['branch']`, because tags don't have a diff or an `AFTER_DIFF` phase.
+The phase must exist on the chain to be valid. For example, a diff scanner plugin using the `AFTER_DIFF` phase has to set `chains: ['branch']`, because the tag chain has no `AFTER_DIFF` phase. Tag pushes do get a diff of the commits they introduce: to scan it on both chains, use the `BEFORE_APPROVAL` phase.
 
 ### `displayName`
 
