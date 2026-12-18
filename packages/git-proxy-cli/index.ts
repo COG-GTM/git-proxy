@@ -32,6 +32,8 @@ const { GIT_PROXY_UI_HOST: uiHost = 'http://localhost', GIT_PROXY_UI_PORT: uiPor
   process.env;
 
 const baseUrl = `${uiHost}:${uiPort}`;
+/** Rows requested per list page; the server caps it at `limits.pushListMaxPageSize`. */
+const PUSH_LIST_PAGE_SIZE = 1000;
 
 axios.defaults.timeout = 30000;
 
@@ -106,10 +108,17 @@ async function getGitPushes(filters: Partial<PushQuery>) {
 
   try {
     const cookies = JSON.parse(fs.readFileSync(GIT_PROXY_COOKIE_FILE, 'utf8'));
-    const { data } = await axios.get<Action[]>(`${baseUrl}/api/v1/push/`, {
-      headers: { Cookie: cookies },
-      params: filters,
-    });
+    // The list endpoint is paginated; read pages until one comes back short.
+    const data: Action[] = [];
+    for (let skip = 0; ;) {
+      const { data: page } = await axios.get<Action[]>(`${baseUrl}/api/v1/push/`, {
+        headers: { Cookie: cookies },
+        params: { ...filters, limit: PUSH_LIST_PAGE_SIZE, skip },
+      });
+      data.push(...page);
+      if (page.length === 0 || page.length < PUSH_LIST_PAGE_SIZE) break;
+      skip += page.length;
+    }
 
     const records = data.map((push: Action) => {
       const {
@@ -118,7 +127,7 @@ async function getGitPushes(filters: Partial<PushQuery>) {
         branch,
         commitFrom,
         commitTo,
-        commitData,
+        commitSummary,
         error,
         canceled,
         rejected,
@@ -138,27 +147,7 @@ async function getGitPushes(filters: Partial<PushQuery>) {
         branch,
         commitFrom,
         commitTo,
-        commitData: commitData?.map(
-          ({
-            message,
-            committer,
-            committerEmail,
-            author,
-            authorEmail,
-            commitTimestamp,
-            tree,
-            parent,
-          }) => ({
-            message,
-            committer,
-            committerEmail,
-            author,
-            authorEmail,
-            commitTimestamp,
-            tree,
-            parent,
-          }),
-        ),
+        commitSummary,
         error,
         canceled,
         rejected,
