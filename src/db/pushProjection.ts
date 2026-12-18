@@ -18,13 +18,16 @@ import type { Action } from '../proxy/actions';
 
 /**
  * List and profile responses contain metadata only. Keep every diff representation
- * (steps, lastStep, and the top-level diff) out of this allowlist.
+ * (steps, lastStep, and the top-level diff) and the per-commit `commitData` out of this
+ * allowlist; `commitSummary` carries the bounded head-commit digest lists need.
  * Detail reads and audit writes retain the complete record.
  */
 export const pushListProjection = {
   _id: 0,
   actionType: 1,
   allowPush: 1,
+  attemptOf: 1,
+  attemptReason: 1,
   attestation: 1,
   authorised: 1,
   autoApproved: 1,
@@ -33,7 +36,7 @@ export const pushListProjection = {
   blockedMessage: 1,
   branch: 1,
   canceled: 1,
-  commitData: 1,
+  commitSummary: 1,
   commitFrom: 1,
   commitTo: 1,
   error: 1,

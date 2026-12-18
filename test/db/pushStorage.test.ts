@@ -36,7 +36,7 @@ describe('push storage representation', () => {
     expect(action).not.toHaveProperty('_lastStepIndex');
 
     const restored = restorePush(Object.assign(makePush(), JSON.parse(JSON.stringify(stored))));
-    expect(restored).toEqual(action);
+    expect({ ...restored }).toEqual({ ...action, commitSummary: { count: 0 } });
     expect(restored.getLastStep()).toBe(restored.steps[0]);
     expect(restored).not.toHaveProperty('_lastStepIndex');
     expect(compactPush(restored)).toEqual(stored);

@@ -1199,6 +1199,46 @@ description: JSON schema reference documentation for GitProxy
 </blockquote>
 </details>
 
+<details>
+<summary>
+<strong> <a name="limits_pushListDefaultPageSize"></a>21.6. [Optional] Property GitProxy configuration file > limits > pushListDefaultPageSize</strong>
+</summary>
+<blockquote>
+
+|              |           |
+| ------------ | --------- |
+| **Type**     | `integer` |
+| **Required** | No        |
+
+**Description:** Number of pushes returned by GET /api/v1/push and GET /api/v1/user/:id/activity when the request has no valid limit query parameter (default 100). Capped by pushListMaxPageSize.
+
+| Restrictions |        |
+| ------------ | ------ |
+| **Minimum**  | &ge; 1 |
+
+</blockquote>
+</details>
+
+<details>
+<summary>
+<strong> <a name="limits_pushListMaxPageSize"></a>21.7. [Optional] Property GitProxy configuration file > limits > pushListMaxPageSize</strong>
+</summary>
+<blockquote>
+
+|              |           |
+| ------------ | --------- |
+| **Type**     | `integer` |
+| **Required** | No        |
+
+**Description:** Largest page of pushes GET /api/v1/push and GET /api/v1/user/:id/activity return; larger limit query parameters are reduced to this value (default 1000). Use skip to read further pages.
+
+| Restrictions |        |
+| ------------ | ------ |
+| **Minimum**  | &ge; 1 |
+
+</blockquote>
+</details>
+
 </blockquote>
 </details>
 

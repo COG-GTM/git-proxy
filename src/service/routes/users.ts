@@ -19,6 +19,7 @@ import crypto from 'crypto';
 
 import * as db from '../../db';
 import { toPublicUser } from './utils';
+import { resolvePushListPage } from './pushListPage';
 
 const router = express.Router();
 
@@ -65,7 +66,7 @@ router.get('/:id/activity', async (req: Request<{ id: string }>, res: Response) 
       .end();
     return;
   }
-  const pushes = await db.getPushesForUserProfile(user);
+  const pushes = await db.getPushesForUserProfile(user, resolvePushListPage(req.query));
   res.send(pushes);
 });
 

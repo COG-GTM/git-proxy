@@ -21,6 +21,7 @@ import { Action } from '../../proxy/actions';
 import { AttestationConfig } from '../../config/generated/config';
 import { getAttestationConfig } from '../../config';
 import { AttestationAnswer, Rejection } from '../../proxy/processors/types';
+import { resolvePushListPage } from './pushListPage';
 
 interface AuthoriseRequest {
   params: {
@@ -46,7 +47,7 @@ router.get('/', async (req: Request, res: Response) => {
     query[key] = parsedValue ?? rawValue?.toString();
   }
 
-  res.send(await db.getPushes(query));
+  res.send(await db.getPushes(query, resolvePushListPage(req.query)));
 });
 
 router.get('/:id', async (req: Request<{ id: string }>, res: Response) => {
@@ -156,6 +157,16 @@ router.post(
     // A record written before pusher identity was verified carries whatever the
     // pushed objects said. The four-eyes check cannot be applied to it, so it
     // cannot be approved; a fresh push creates a verified record in its place.
+    // Attempt records hold no commits or diff to review and stand in for a push ID they
+    // were deliberately kept away from; approving one would bypass that protection.
+    if (push.attemptOf) {
+      res.status(409).send({
+        message:
+          'This is a recorded push attempt, not a push awaiting review, and cannot be approved.',
+      });
+      return;
+    }
+
     if (!push.pusherVerified) {
       res.status(409).send({
         message:

@@ -18,6 +18,7 @@ import { activityPrimaryStatusFromFlags } from '../../../activity/activityPrimar
 import { trimTrailingDotGit } from '../../../db/helper';
 import { PushActionView, RepoView } from '../../types';
 import { canonicalRemoteUrl } from '../../utils/parseGitRemoteUrl';
+import { listHeadCommit } from '../../utils/pushUtils';
 import { ACTIVITY_TAB_VALUES, type ActivityTab } from './activityListQuery';
 
 /** Maps canonicalRemoteUrl(repo.url) → same display string as the repositories list. */
@@ -68,7 +69,11 @@ export function activityMatchesSearch(
     item.branch,
     listLabel,
   ];
-  for (const c of item.commitData ?? []) {
+  const head = listHeadCommit(item);
+  if (head) {
+    fields.push(head.message, head.author, head.authorEmail, head.committer, head.committerEmail);
+  }
+  for (const c of item.commitData?.slice(1) ?? []) {
     fields.push(c.message, c.author, c.authorEmail, c.committer, c.committerEmail);
   }
   return fields.some((f) => lc(f).includes(q));

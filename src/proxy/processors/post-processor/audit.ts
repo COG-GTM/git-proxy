@@ -16,12 +16,14 @@
 
 import { Request } from 'express';
 
-import { writeAudit } from '../../../db';
+import { recordChainAudit } from '../../../db';
 import { Action, RequestType } from '../../actions';
 
+// Every non-pull chain run is audited, including failed and unauthenticated ones;
+// recordChainAudit decides whether it is stored under its push ID or as an attempt record.
 const exec = async (_req: Request, action: Action) => {
   if (action.type !== RequestType.PULL) {
-    await writeAudit(action);
+    await recordChainAudit(action);
   }
 
   return action;

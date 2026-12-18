@@ -30,6 +30,16 @@ export type PushQuery = {
   rejected: boolean;
 };
 
+/**
+ * Window over a newest-first push list. Omitted fields leave that side unbounded, which only
+ * internal callers (migrations, aggregations) may rely on; API routes always pass a bounded
+ * `limit` resolved from `limits.pushListDefaultPageSize` / `limits.pushListMaxPageSize`.
+ */
+export type PushPage = {
+  limit?: number;
+  skip?: number;
+};
+
 export type RepoQuery = {
   name: string;
   url: string;
@@ -182,8 +192,12 @@ export interface Sink {
   ensureSessionStoreReady?: () => Promise<void>;
   getRepoPushRollupsByCanonicalUrl: () => Promise<RepoPushRollupsByCanonicalUrl>;
   rebuildRepoPushRollups: () => Promise<RepoPushRollupsByCanonicalUrl>;
-  getPushes: (query: Partial<PushQuery>) => Promise<Action[]>;
-  getPushesForUserProfile: (emailVariants: string[], profileUsername: string) => Promise<Action[]>;
+  getPushes: (query: Partial<PushQuery>, page?: PushPage) => Promise<Action[]>;
+  getPushesForUserProfile: (
+    emailVariants: string[],
+    profileUsername: string,
+    page?: PushPage,
+  ) => Promise<Action[]>;
   writeAudit: (action: Action) => Promise<void>;
   getPush: (id: string) => Promise<Action | null>;
   deletePush: (id: string) => Promise<void>;

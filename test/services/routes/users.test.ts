@@ -489,6 +489,7 @@ describe('Users API', () => {
     expect(ok.body).toEqual([samplePush]);
     expect(db.getPushesForUserProfile).toHaveBeenCalledWith(
       expect.objectContaining({ username: 'bob', email: 'bob@example.com' }),
+      { limit: 100, skip: 0 },
     );
 
     vi.mocked(db.findUser).mockResolvedValueOnce(null);

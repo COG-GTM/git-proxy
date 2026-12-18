@@ -593,6 +593,30 @@ export const getMaxPackObjects = (): number => {
   return resolveLimit(config.limits?.maxPackObjects, 100_000);
 };
 
+const resolvePageSize = (configuredValue: number | undefined, fallback: number): number =>
+  Number.isInteger(configuredValue) ? resolveLimit(configuredValue, fallback) : fallback;
+
+/**
+ * Largest page of pushes a list endpoint returns, however large the requested limit.
+ * @return {number} `limits.pushListMaxPageSize`, default 1000
+ */
+export const getPushListMaxPageSize = (): number => {
+  const config = loadFullConfiguration();
+  return resolvePageSize(config.limits?.pushListMaxPageSize, 1000);
+};
+
+/**
+ * Page size of push list endpoints when the request names no valid limit.
+ * @return {number} `limits.pushListDefaultPageSize`, default 100, capped by the max page size
+ */
+export const getPushListDefaultPageSize = (): number => {
+  const config = loadFullConfiguration();
+  return Math.min(
+    resolvePageSize(config.limits?.pushListDefaultPageSize, 100),
+    getPushListMaxPageSize(),
+  );
+};
+
 /**
  * SCM providers the proxy may ask to identify a pusher from the credential that
  * accompanied the push. A user-supplied list replaces the built-in defaults.

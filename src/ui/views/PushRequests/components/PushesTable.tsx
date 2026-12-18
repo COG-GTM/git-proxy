@@ -26,6 +26,7 @@ import UserIdentity from '../../../components/UserIdentity/UserIdentity';
 import { PushActionView, RepoView } from '../../../types';
 import { trimPrefixRefsHeads } from '../../../../db/helper';
 import { canonicalRemoteUrl } from '../../../utils/parseGitRemoteUrl';
+import { listCommitCount, listHeadCommit } from '../../../utils/pushUtils';
 import type { ActivityTab } from '../activityListQuery';
 import { buildRepoDisplayIndex, resolveActivityRepoDisplay } from '../activityTabFilters';
 
@@ -88,7 +89,7 @@ function primaryAuthorLine(row: PushActionView): { label: string; title: string 
     return { label: taggerEmail, title: taggerEmail };
   }
 
-  const head = row.commitData?.[0];
+  const head = listHeadCommit(row);
   const author = head?.author?.trim() ?? '';
   const authorEmail = head?.authorEmail?.trim() ?? '';
   const committer = head?.committer?.trim() ?? '';
@@ -126,7 +127,7 @@ function primaryAuthorFields(row: PushActionView): { name: string; email: string
     return { name: '', email: taggerEmail };
   }
 
-  const head = row.commitData?.[0];
+  const head = listHeadCommit(row);
   const author = head?.author?.trim() ?? '';
   const authorEmail = head?.authorEmail?.trim() ?? '';
   const committer = head?.committer?.trim() ?? '';
@@ -274,7 +275,7 @@ const PushesTable = ({
         minWidth: 'min(100%, 9rem)',
         width: 'auto',
         renderCell: (row) => {
-          const commitTimestamp = row.commitData?.[0]?.commitTimestamp;
+          const commitTimestamp = listHeadCommit(row)?.commitTimestamp;
           if (!commitTimestamp) {
             return (
               <Text as='span' className={`${mutedMetaClass} text-left`}>
@@ -399,7 +400,7 @@ const PushesTable = ({
         width: 'grow',
         minWidth: 'min(100%, 14rem)',
         renderCell: (row) => {
-          const head = row.commitData?.[0];
+          const head = listHeadCommit(row);
           const tag = row.tagData?.[0];
           const tagName = tag?.tagName?.trim().replace(/^refs\/tags\//, '') ?? '';
           const full = (tagName ? tag?.message?.trim() : '') || head?.message?.trim() || '';
@@ -409,7 +410,7 @@ const PushesTable = ({
           const branchRaw = trimPrefixRefsHeads(row.branch ?? '').trim();
           const shaFull = row.commitTo?.trim() ?? '';
           const shortSha = shaFull.length >= 7 ? shaFull.substring(0, 7) : shaFull;
-          const n = row.commitData?.length ?? 0;
+          const n = listCommitCount(row);
           const batchHint = n > 1 ? `${n} commits` : '';
           const metaTitle = row.url ? `${repoLabel} — ${row.url}` : repoLabel;
           const branchShaTitle =
