@@ -61,6 +61,26 @@ router.get('/:id', async (req: Request<{ id: string }>, res: Response) => {
   }
 });
 
+router.get('/:id/permissions', async (req: Request<{ id: string }>, res: Response) => {
+  if (!req.user) {
+    res.status(401).send({ message: 'Not logged in' });
+    return;
+  }
+  const id = req.params.id;
+  const { username } = req.user as { username: string };
+  const push = await db.getPush(id);
+  if (!push) {
+    res.status(404).send({ message: `Push request not found` });
+    return;
+  }
+  const canCancel = await db.canUserCancelPush(id, username);
+  const canApproveReject =
+    db.isPushPending(push) &&
+    !(await isOwnPush(push, username)) &&
+    (await db.canUserApproveRejectPush(id, username));
+  res.send({ canCancel, canApproveReject });
+});
+
 router.post('/:id/reject', async (req: Request<{ id: string }>, res: Response) => {
   if (!req.user) {
     res.status(401).send({

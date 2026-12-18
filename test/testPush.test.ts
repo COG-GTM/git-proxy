@@ -559,6 +559,23 @@ describe('Push API', () => {
     expect((await db.getPush(TEST_PUSH.id))?.canceled).toBe(true);
   });
 
+  it('should report whether the current user may cancel or review a push', async () => {
+    await db.writeAudit(TEST_PUSH);
+    await loginAsCommitter();
+    const own = await request(app)
+      .get(`/api/v1/push/${TEST_PUSH.id}/permissions`)
+      .set('Cookie', `${cookie}`);
+    expect(own.status).toBe(200);
+    expect(own.body).toEqual({ canCancel: true, canApproveReject: false });
+
+    await loginAsApprover();
+    const other = await request(app)
+      .get(`/api/v1/push/${TEST_PUSH.id}/permissions`)
+      .set('Cookie', `${cookie}`);
+    expect(other.status).toBe(200);
+    expect(other.body.canCancel).toBe(false);
+  });
+
   it('should return 409 when the push is decided while cancel permission is checked', async () => {
     await db.writeAudit(TEST_PUSH);
     await loginAsCommitter();
