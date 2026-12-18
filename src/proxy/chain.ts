@@ -234,7 +234,8 @@ export const executeChain = async (req: Request, res: Response): Promise<Action>
     action = await proc.post.audit(req, action);
 
     // a push that failed a later check must not be auto-approved
-    if (action.autoApproved && !action.error) {
+    // an approved re-push reuses the record checkIfWaitingAuth found: it is already approved
+    if (action.autoApproved && !action.error && !action.authorised) {
       await attemptAutoApproval(action);
     } else if (action.autoRejected) {
       await attemptAutoRejection(action);

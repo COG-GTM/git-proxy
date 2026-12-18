@@ -447,6 +447,32 @@ describe('proxy chain', function () {
     expect(dbSpy).toHaveBeenCalledOnce();
   });
 
+  it('should not approve again when a re-push reuses an approved record', async () => {
+    const action = {
+      id: '123',
+      type: 'push',
+      continue: () => true,
+      allowPush: false,
+      repoName: 'test-repo',
+      commitTo: 'newCommitHash',
+    };
+    mockPreProcessors.parseAction.mockResolvedValue(action);
+    mockPreProcessors.parsePush.mockResolvedValue(action);
+    mockPushProcessors.preReceive.mockResolvedValue({
+      ...action,
+      steps: [],
+      allowPush: true,
+      autoApproved: true,
+      authorised: true,
+    });
+    const dbSpy = vi.spyOn(db, 'authorise');
+
+    const result = await chain.executeChain({});
+
+    expect(result.allowPush).toBe(true);
+    expect(dbSpy).not.toHaveBeenCalled();
+  });
+
   it('executeChain should handle exceptions in attemptAutoApproval', async () => {
     const req = {};
     const action = {
