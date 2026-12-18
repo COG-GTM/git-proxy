@@ -32,7 +32,9 @@
     "maxDecompressedPackSizeBytes": 134217728,
     "maxDecompressedObjectSizeBytes": 67108864,
     "maxPackExpansionRatio": 100,
-    "maxPackObjects": 100000
+    "maxPackObjects": 100000,
+    "pushListDefaultPageSize": 100,
+    "pushListMaxPageSize": 1000
   },
   "scmProviders": [
     {

@@ -57,6 +57,10 @@ describe('default configuration', () => {
     expect(config.getPrivateOrganizations()).toEqual(defaultSettings.privateOrganizations);
     expect(config.getUIRouteAuth()).toEqual(defaultSettings.uiRouteAuth);
     expect(config.getMaxPackExpansionRatio()).toBe(defaultSettings.limits.maxPackExpansionRatio);
+    expect(config.getPushListDefaultPageSize()).toBe(
+      defaultSettings.limits.pushListDefaultPageSize,
+    );
+    expect(config.getPushListMaxPageSize()).toBe(defaultSettings.limits.pushListMaxPageSize);
     expect(config.getMaxPackObjects()).toBe(defaultSettings.limits.maxPackObjects);
   });
 });
@@ -205,6 +209,32 @@ describe('user configuration', () => {
 
     expect(config.getMaxPackExpansionRatio()).toBe(100);
     expect(config.getMaxPackObjects()).toBe(100_000);
+  });
+
+  it('should override push list page sizes and cap the default at the maximum', async () => {
+    fs.writeFileSync(
+      tempUserFile,
+      JSON.stringify({ limits: { pushListDefaultPageSize: 500, pushListMaxPageSize: 200 } }),
+    );
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    expect(config.getPushListMaxPageSize()).toBe(200);
+    expect(config.getPushListDefaultPageSize()).toBe(200);
+  });
+
+  it('should fall back when push list page sizes are invalid', async () => {
+    fs.writeFileSync(
+      tempUserFile,
+      JSON.stringify({ limits: { pushListDefaultPageSize: 0, pushListMaxPageSize: 2.5 } }),
+    );
+
+    const config = await import('../src/config');
+    config.invalidateCache();
+
+    expect(config.getPushListMaxPageSize()).toBe(1000);
+    expect(config.getPushListDefaultPageSize()).toBe(100);
   });
 
   it('should override default settings for attestation config', async () => {

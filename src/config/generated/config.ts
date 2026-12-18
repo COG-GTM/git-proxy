@@ -613,6 +613,17 @@ export interface Limits {
    * Maximum size of a pack file in bytes (default 1GB)
    */
   maxPackSizeBytes?: number;
+  /**
+   * Number of pushes returned by GET /api/v1/push and GET /api/v1/user/:id/activity when the
+   * request has no valid limit query parameter (default 100). Capped by pushListMaxPageSize.
+   */
+  pushListDefaultPageSize?: number;
+  /**
+   * Largest page of pushes GET /api/v1/push and GET /api/v1/user/:id/activity return; larger
+   * limit query parameters are reduced to this value (default 1000). Use skip to read further
+   * pages.
+   */
+  pushListMaxPageSize?: number;
 }
 
 /**
@@ -1401,6 +1412,8 @@ const typeMap: any = {
       { json: 'maxPackExpansionRatio', js: 'maxPackExpansionRatio', typ: u(undefined, 3.14) },
       { json: 'maxPackObjects', js: 'maxPackObjects', typ: u(undefined, 3.14) },
       { json: 'maxPackSizeBytes', js: 'maxPackSizeBytes', typ: u(undefined, 3.14) },
+      { json: 'pushListDefaultPageSize', js: 'pushListDefaultPageSize', typ: u(undefined, 0) },
+      { json: 'pushListMaxPageSize', js: 'pushListMaxPageSize', typ: u(undefined, 0) },
     ],
     false,
   ),

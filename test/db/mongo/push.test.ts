@@ -112,12 +112,30 @@ describe('MongoDB Push Handler', async () => {
         },
         {
           projection: pushListProjection,
-          sort: {
-            timestamp: -1,
-          },
+          sort: { timestamp: -1, id: 1 },
+          skip: 0,
         },
       );
       expect(result).toEqual(mockPushes);
+    });
+
+    it('should pass a normalised page window to the query', async () => {
+      mockFindDocuments.mockResolvedValue([]);
+
+      await getPushes({ error: true }, { limit: 25, skip: 50 });
+      await getPushes({ error: true }, { limit: -1, skip: 1.5 });
+
+      expect(mockFindDocuments.mock.calls[0][2]).toEqual({
+        projection: pushListProjection,
+        sort: { timestamp: -1, id: 1 },
+        skip: 50,
+        limit: 25,
+      });
+      expect(mockFindDocuments.mock.calls[1][2]).toEqual({
+        projection: pushListProjection,
+        sort: { timestamp: -1, id: 1 },
+        skip: 0,
+      });
     });
 
     it('should get pushes with custom query', async () => {
@@ -156,7 +174,7 @@ describe('MongoDB Push Handler', async () => {
           ]),
         }),
         expect.objectContaining({
-          sort: { timestamp: -1 },
+          sort: { timestamp: -1, id: 1 },
         }),
       );
       const filter = mockFindDocuments.mock.calls[0][1] as {

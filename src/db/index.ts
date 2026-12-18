@@ -16,6 +16,7 @@
 
 import { AuthorisedRepo } from '../config/generated/config';
 import {
+  PushPage,
   PushQuery,
   PublicKeyRecord,
   Repo,
@@ -43,6 +44,7 @@ import { migrations } from './migrations/registry';
 import { attachRepoActivityTabCounts } from './repoActivityMerge';
 import { collectUserProfileEmailVariants } from './userProfilePushQuery';
 import { activityPrimaryStatusFromFlags } from '../activity/activityPrimaryStatus';
+import { hasVerifiedPusher, planAuditRecord } from './auditRecord';
 import { normaliseScmLogin } from './helper';
 
 let _sink: Sink | null = null;
@@ -216,12 +218,34 @@ export const rebuildRepoPushRollups = () => start().rebuildRepoPushRollups();
 export const getSessionStore = (): MongoDBStore | Store | undefined => start().getSessionStore();
 export const ensureSessionStoreReady = (): Promise<void> =>
   start().ensureSessionStoreReady?.() ?? Promise.resolve();
-export const getPushes = (query: Partial<PushQuery>): Promise<Action[]> => start().getPushes(query);
-export const getPushesForUserProfile = async (user: User): Promise<Action[]> => {
+export const getPushes = (query: Partial<PushQuery>, page?: PushPage): Promise<Action[]> =>
+  start().getPushes(query, page);
+export const getPushesForUserProfile = async (user: User, page?: PushPage): Promise<Action[]> => {
   const emailVariants = collectUserProfileEmailVariants(user);
-  return start().getPushesForUserProfile(emailVariants, user.username);
+  return start().getPushesForUserProfile(emailVariants, user.username, page);
 };
+/**
+ * Stores `action` exactly as given, replacing any record with the same ID. For reviewer
+ * decisions, migrations and fixtures; chain runs must go through {@link recordChainAudit}.
+ */
 export const writeAudit = (action: Action): Promise<void> => start().writeAudit(action);
+/**
+ * Audit entry point for the proxy chain. Persists the record chosen by `planAuditRecord`:
+ * unverified or colliding requests become small attempt records under their own ID, so they
+ * can never replace an approved or pending push or store its commit data.
+ * @param {Action} action the action produced by the chain run
+ * @return {Promise<Action>} the record that was written
+ */
+export const recordChainAudit = async (action: Action): Promise<Action> => {
+  const sink = start();
+  const existing = hasVerifiedPusher(action) ? await sink.getPush(action.id) : null;
+  const record = planAuditRecord(action, existing);
+  if (record !== action) {
+    console.warn(`audit: recorded ${action.id} as attempt ${record.id} (${record.attemptReason})`);
+  }
+  await sink.writeAudit(record);
+  return record;
+};
 export const getPush = (id: string): Promise<Action | null> => start().getPush(id);
 export const deletePush = (id: string): Promise<void> => start().deletePush(id);
 export const authorise = (
@@ -339,7 +363,7 @@ export const getUserActivityTabCountsByUsername = async (): Promise<
   Map<string, RepoActivityTabCounts>
 > => {
   const sink = start();
-  const [users, pushes] = await Promise.all([sink.getUsers(), sink.getPushes({ type: 'push' })]);
+  const users = await sink.getUsers();
 
   // Build email (lowercase) → username lookup, including externalEmail
   const emailToUsername = new Map<string, string>();
@@ -351,6 +375,27 @@ export const getUserActivityTabCountsByUsername = async (): Promise<
 
   const counts = new Map<string, RepoActivityTabCounts>();
 
+  // Walk the push list one page at a time so memory stays bounded by the page size.
+  // Pushes inserted between pages shift rows onto the next page; count each id once.
+  const seen = new Set<string>();
+  for (let skip = 0; ; skip += USER_ACTIVITY_PAGE_SIZE) {
+    const pushes = await sink.getPushes({ type: 'push' }, { limit: USER_ACTIVITY_PAGE_SIZE, skip });
+    const fresh = pushes.filter((push) => !seen.has(push.id));
+    for (const push of fresh) seen.add(push.id);
+    tallyUserActivity(fresh, emailToUsername, counts);
+    if (pushes.length < USER_ACTIVITY_PAGE_SIZE) break;
+  }
+
+  return counts;
+};
+
+const USER_ACTIVITY_PAGE_SIZE = 1000;
+
+const tallyUserActivity = (
+  pushes: Action[],
+  emailToUsername: Map<string, string>,
+  counts: Map<string, RepoActivityTabCounts>,
+): void => {
   for (const push of pushes) {
     const tab = activityPrimaryStatusFromFlags(push);
     const attributedUsernames = new Set<string>();
@@ -375,8 +420,6 @@ export const getUserActivityTabCountsByUsername = async (): Promise<
       bumpUserActivityCount(counts, username, tab);
     }
   }
-
-  return counts;
 };
 
 export type {
