@@ -207,7 +207,13 @@ export const canUserApproveRejectPush = async (id: string, user: string) => {
  */
 export const canUserCancelPush = async (id: string, user: string, isAdmin = false) => {
   const action = await getPush(id);
-  if (!action || !isPushPending(action) || !user) {
+  if (!action || !isPushPending(action)) {
+    return false;
+  }
+  if (isAdmin) {
+    return true;
+  }
+  if (!user) {
     return false;
   }
 
@@ -215,11 +221,7 @@ export const canUserCancelPush = async (id: string, user: string, isAdmin = fals
     action.pusherVerified === true &&
     typeof action.user === 'string' &&
     action.user.toLowerCase() === user.toLowerCase();
-  if (isPusher) {
-    return true;
-  }
-
-  return isAdmin;
+  return isPusher;
 };
 
 export const runMigrations = (): Promise<void> => applyMigrations(start(), migrations);

@@ -663,6 +663,8 @@ describe('Database clients', () => {
         expect(await db.canUserCancelPush(push.id, contributor)).toBe(false);
         // an account named like an admin is not enough without the admin role
         expect(await db.canUserCancelPush(push.id, admin, false)).toBe(false);
+        // an admin role from a token without a username claim
+        expect(await db.canUserCancelPush(push.id, '', true)).toBe(true);
         expect(await db.getPush(push.id)).toMatchObject({ canceled: false, blocked: true });
 
         // a pusher name that was never verified does not grant cancellation
