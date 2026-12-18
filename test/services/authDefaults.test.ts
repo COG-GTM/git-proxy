@@ -176,6 +176,43 @@ describe('service authentication and session defaults', () => {
       expect(other.status).toBe(200);
     });
 
+    it('counts query-string usernames against the same account as body usernames', async () => {
+      const { limit } = config.getLoginRateLimit();
+      const username = 'query-limit-target';
+
+      for (let i = 0; i < limit; i++) {
+        const req = request(app).post('/api/auth/login');
+        const res =
+          i % 2 === 0
+            ? await req.send({ username, password: `guess-${i}` })
+            : await req.query({ username }).send({ password: `guess-${i}` });
+        expect(res.status).toBe(401);
+      }
+
+      const blocked = await request(app)
+        .post('/api/auth/login')
+        .query({ username })
+        .send({ password: 'another-guess' });
+      expect(blocked.status).toBe(429);
+    });
+
+    it('bounds the username part of the limiter key', async () => {
+      const { limit } = config.getLoginRateLimit();
+      const prefix = 'x'.repeat(200);
+
+      for (let i = 0; i < limit; i++) {
+        const res = await request(app)
+          .post('/api/auth/login')
+          .send({ username: `${prefix}${i}`, password: 'guess' });
+        expect(res.status).toBe(401);
+      }
+
+      const blocked = await request(app)
+        .post('/api/auth/login')
+        .send({ username: `${prefix}-other`, password: 'guess' });
+      expect(blocked.status).toBe(429);
+    });
+
     it('does not count successful logins towards the limit', async () => {
       const { limit } = config.getLoginRateLimit();
       for (let i = 0; i < limit + 2; i++) {

@@ -33,6 +33,15 @@ import { getProviderByName } from '../../proxy/processors/push-action/tokenIdent
 const router = express.Router();
 const passport = getPassport();
 
+const LOGIN_LIMIT_USERNAME_MAX_LENGTH = 128;
+
+// Same lookup order as passport-local (body, then query string), so an attempt is always
+// counted against the account it targets. Truncated to bound the limiter's key size.
+const getLoginUsername = (req: Request): string => {
+  const username = req.body?.username || req.query?.username;
+  return typeof username === 'string' ? username.slice(0, LOGIN_LIMIT_USERNAME_MAX_LENGTH) : '';
+};
+
 // Counts failed logins per client address and username. The client address comes from the
 // socket unless trustProxy is configured, so forged X-Forwarded-For headers do not reset it.
 export const loginLimiter = rateLimit({
@@ -40,13 +49,11 @@ export const loginLimiter = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  keyGenerator: (req: Request) => {
-    const username = typeof req.body?.username === 'string' ? req.body.username : '';
-    return `${ipKeyGenerator(req.ip ?? '')}:${username.toLowerCase()}`;
-  },
+  keyGenerator: (req: Request) =>
+    `${ipKeyGenerator(req.ip ?? '')}:${getLoginUsername(req).toLowerCase()}`,
   handler: (req: Request, res: Response, _next: NextFunction, options) => {
     console.warn(
-      `service.routes.auth.login: too many failed login attempts, ip=${req.ip} username=${JSON.stringify(req.body?.username ?? '')}`,
+      `service.routes.auth.login: too many failed login attempts, ip=${req.ip} username=${JSON.stringify(getLoginUsername(req))}`,
     );
     res.status(options.statusCode).send({
       message: 'Too many failed login attempts, please try again later',
