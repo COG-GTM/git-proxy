@@ -20,6 +20,7 @@ import { Action } from '../../proxy/actions/Action';
 import { toClass } from '../helper';
 import { PushQuery, RepoPushRollupsByCanonicalUrl } from '../types';
 import { pushListProjection } from '../pushProjection';
+import { pickPushFilter } from '../queryFilter';
 import { compactPush, restorePush } from '../pushStorage';
 import {
   RepoActivityIndex,
@@ -89,9 +90,10 @@ const defaultPushQuery: Partial<PushQuery> = {
 };
 
 export const getPushes = (query: Partial<PushQuery>): Promise<Action[]> => {
-  if (!query) query = defaultPushQuery;
+  // NeDB has no $eq; pickPushFilter already limits values to plain scalars, which NeDB matches by equality.
+  const filter = pickPushFilter(query ?? defaultPushQuery);
   return new Promise((resolve, reject) => {
-    db.find(query)
+    db.find(filter)
       .projection(pushListProjection)
       .sort({ timestamp: -1 })
       .exec((err, docs) => {

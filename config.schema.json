@@ -412,14 +412,24 @@
       "x-deprecated-replacement": "tls.cert"
     },
     "configurationSources": {
-      "enabled": { "type": "boolean" },
-      "reloadIntervalSeconds": { "type": "number" },
-      "merge": { "type": "boolean" },
-      "sources": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "description": "Configuration source"
+      "description": "Dynamic configuration loading from file, HTTP or Git sources. Only the local startup configuration may define configurationSources: the key is always ignored when it appears in a loaded source.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "reloadIntervalSeconds": { "type": "number" },
+        "merge": { "type": "boolean" },
+        "allowRemoteCodeLoading": {
+          "type": "boolean",
+          "description": "Allow loaded configuration sources to set `plugins` and `eventHandlers`, which load and run code in the GitProxy process. When false (the default), those keys are ignored in loaded sources and only the local startup configuration can set them.",
+          "default": false
+        },
+        "sources": {
+          "type": "array",
+          "description": "Configuration sources to load. HTTP sources must use https://. Git sources must use https://, ssh:// or scp-style (user@host:path) URLs; ssh auth.privateKeyPath must be an absolute path without whitespace, quotes or shell metacharacters.",
+          "items": {
+            "type": "object",
+            "description": "Configuration source"
+          }
         }
       }
     },

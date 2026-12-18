@@ -176,6 +176,40 @@ describe('add new repo', () => {
     expect(res.body[0].url).toBe(TEST_REPO.url);
   });
 
+  it('ignores $where, operator and unknown query parameters when filtering repos', async () => {
+    await ensureTestRepoExists();
+    const getRepos = vi.spyOn(db, 'getRepos');
+
+    const all = await request(app).get('/api/v1/repo').set('Cookie', `${cookie}`);
+    const res = await request(app)
+      .get('/api/v1/repo')
+      .set('Cookie', `${cookie}`)
+      .query('$where=sleep(5000)||true&name[$ne]=x&users.canPush=admin&_id=1');
+
+    expect(res.status).toBe(200);
+    expect(res.body.map((r: { url: string }) => r.url).sort()).toEqual(
+      all.body.map((r: { url: string }) => r.url).sort(),
+    );
+    expect(getRepos).toHaveBeenLastCalledWith({});
+    getRepos.mockRestore();
+  });
+
+  it('keeps filtering by allowlisted fields alongside rejected keys', async () => {
+    await ensureTestRepoExists();
+    const getRepos = vi.spyOn(db, 'getRepos');
+
+    const res = await request(app)
+      .get('/api/v1/repo')
+      .set('Cookie', `${cookie}`)
+      .query(`$where=1&url=${encodeURIComponent(TEST_REPO.url)}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0].url).toBe(TEST_REPO.url);
+    expect(getRepos).toHaveBeenLastCalledWith({ url: TEST_REPO.url });
+    getRepos.mockRestore();
+  });
+
   it('add 1st can push user', async () => {
     await ensureTestRepoExists();
 

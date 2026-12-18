@@ -103,11 +103,11 @@ describe('MongoDB Push Handler', async () => {
       expect(mockFindDocuments).toHaveBeenCalledWith(
         'pushes',
         {
-          error: false,
-          blocked: true,
-          allowPush: false,
-          authorised: false,
-          type: 'push',
+          error: { $eq: false },
+          blocked: { $eq: true },
+          allowPush: { $eq: false },
+          authorised: { $eq: false },
+          type: { $eq: 'push' },
           '_activity.deleted': { $ne: true },
         },
         {
@@ -129,12 +129,36 @@ describe('MongoDB Push Handler', async () => {
 
       expect(mockFindDocuments).toHaveBeenCalledWith(
         'pushes',
-        { ...customQuery, '_activity.deleted': { $ne: true } },
+        { error: { $eq: true }, '_activity.deleted': { $ne: true } },
         expect.objectContaining({
           projection: expect.any(Object),
         }),
       );
       expect(result).toEqual(mockPushes);
+    });
+
+    it('should drop operator, dotted and unknown keys and wrap values in $eq', async () => {
+      mockFindDocuments.mockResolvedValue([]);
+
+      await getPushes({
+        $where: 'sleep(5000) || true',
+        '_activity.deleted': true,
+        'attestation.reviewer.username': 'alice',
+        id: 'x',
+        authorised: { $ne: false },
+        type: 'push',
+        url: 'https://github.com/finos/git-proxy.git',
+      } as never);
+
+      expect(mockFindDocuments).toHaveBeenCalledWith(
+        'pushes',
+        {
+          type: { $eq: 'push' },
+          url: { $eq: 'https://github.com/finos/git-proxy.git' },
+          '_activity.deleted': { $ne: true },
+        },
+        expect.any(Object),
+      );
     });
   });
 

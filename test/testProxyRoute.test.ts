@@ -167,6 +167,10 @@ describe('proxy express application', () => {
     expect(res.text).toContain('git-upload-pack');
   });
 
+  // Repo list filters only match scalar values, so match the host in memory.
+  const countGitlabRepos = async () =>
+    (await db.getRepos()).filter((r) => r.url.startsWith('https://gitlab.com')).length;
+
   it('should restart and proxy for a new host when project is ADDED', async () => {
     // Tests that the proxy restarts properly after a project with a URL at a new host is added
 
@@ -174,7 +178,7 @@ describe('proxy express application', () => {
     await cleanupRepo(TEST_GITLAB_REPO.url);
 
     // check that we don't have *any* repos at gitlab.com setup
-    const numExisting = (await db.getRepos({ url: /https:\/\/gitlab\.com/ as any })).length;
+    const numExisting = await countGitlabRepos();
     expect(numExisting).toBe(0);
 
     // create the repo through the API, which should force the proxy to restart to handle the new domain
@@ -189,7 +193,7 @@ describe('proxy express application', () => {
     expect(repo).not.toBeNull();
 
     // and that our initial query for repos would have picked it up
-    const numCurrent = (await db.getRepos({ url: /https:\/\/gitlab\.com/ as any })).length;
+    const numCurrent = await countGitlabRepos();
     expect(numCurrent).toBe(1);
 
     const upstreamRequests: string[] = [];

@@ -26,6 +26,7 @@ import { Action } from '../../proxy/actions';
 import { pushListProjection } from '../pushProjection';
 import { compactPush, restorePush } from '../pushStorage';
 import { PushQuery } from '../types';
+import { pickPushFilter, toEqFilter } from '../queryFilter';
 import { CompletedAttestation, Rejection } from '../../proxy/processors/types';
 import { buildUserProfilePushFilter } from '../userProfilePushQuery';
 
@@ -44,7 +45,7 @@ export const getPushes = async (
 ): Promise<Action[]> => {
   return findDocuments<Action>(
     collectionName,
-    { ...query, '_activity.deleted': { $ne: true } },
+    { ...toEqFilter(pickPushFilter(query)), '_activity.deleted': { $ne: true } },
     {
       projection: pushListProjection,
       sort: { timestamp: -1 },

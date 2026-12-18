@@ -19,6 +19,7 @@ import { CompletedAttestation, Rejection } from '../../proxy/processors/types';
 import { pushListProjection } from '../pushProjection';
 import { compactPush, restorePush } from '../pushStorage';
 import { PushQuery } from '../types';
+import { PUSH_FILTER_FIELDS, pickPushFilter } from '../queryFilter';
 export { getRepoPushRollupsByCanonicalUrl, rebuildRepoPushRollups } from './repoActivity';
 import { query, withTransaction } from './helper';
 
@@ -30,9 +31,9 @@ const defaultPushQuery: Partial<PushQuery> = {
   type: 'push',
 };
 
-// Columns that mirror Action fields used to filter `getPushes` results.
+// Column expressions for the `PUSH_FILTER_FIELDS` that `getPushes` filters on.
 // Anything not in this map is ignored — the API only filters by these.
-const FILTER_COLUMNS: Record<string, string> = {
+const FILTER_COLUMNS: Record<(typeof PUSH_FILTER_FIELDS)[number], string> = {
   error: 'error',
   blocked: 'blocked',
   allowPush: 'allow_push',
@@ -40,6 +41,7 @@ const FILTER_COLUMNS: Record<string, string> = {
   canceled: 'canceled',
   rejected: 'rejected',
   type: 'type',
+  url: "(data->>'url')",
 };
 
 const rowToAction = (row: { data: unknown }): Action => restorePush(row.data);
@@ -80,8 +82,8 @@ export const getPushesForUserProfile = async (
 export const getPushes = async (q: Partial<PushQuery> = defaultPushQuery): Promise<Action[]> => {
   const clauses: string[] = [];
   const values: unknown[] = [];
-  for (const [key, value] of Object.entries(q)) {
-    const column = FILTER_COLUMNS[key];
+  for (const [key, value] of Object.entries(pickPushFilter(q))) {
+    const column = FILTER_COLUMNS[key as keyof typeof FILTER_COLUMNS];
     if (!column || value === undefined) continue;
     values.push(value);
     clauses.push(`${column} = $${values.length}`);

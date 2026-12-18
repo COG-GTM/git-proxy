@@ -390,6 +390,25 @@ describe('Auth API', () => {
     });
   });
 
+  describe('GET /csrf-token', () => {
+    it('returns a token without logging the session user', async () => {
+      const log = vi.spyOn(console, 'log');
+      const app = express();
+      app.use((req, _res, next) => {
+        req.user = { username: 'alice', password: '$2a$10$hashedsecretvalue' } as Express.User;
+        (req as unknown as { csrfToken: () => string }).csrfToken = () => 'csrf-123';
+        next();
+      });
+      app.use('/auth', authRoutes.router);
+
+      const res = await request(app).get('/auth/csrf-token');
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ csrfToken: 'csrf-123' });
+      expect(JSON.stringify(log.mock.calls)).not.toContain('hashedsecretvalue');
+    });
+  });
+
   describe('GET /', () => {
     it('should return 200 OK and the auth endpoints', async () => {
       const res = await request(newApp()).get('/auth');

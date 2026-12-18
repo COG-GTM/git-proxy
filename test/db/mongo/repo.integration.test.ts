@@ -124,6 +124,22 @@ describe.runIf(shouldRunMongoTests)('MongoDB Repo Integration Tests', () => {
       expect(result[0].name).toBe('filter-repo');
     });
 
+    it('should ignore $where and operator values instead of evaluating them', async () => {
+      await createRepo(createTestRepo({ name: 'where-repo', project: 'where-project' }));
+
+      const all = await getRepos();
+      // $where: 'false' would match nothing if it reached the server.
+      const withWhere = await getRepos({ $where: 'false' } as never);
+      expect(withWhere.map((r) => r.name).sort()).toEqual(all.map((r) => r.name).sort());
+
+      // An operator object as a value must not widen the match.
+      const withOperator = await getRepos({
+        project: 'where-project',
+        name: { $ne: 'nothing' },
+      } as never);
+      expect(withOperator.map((r) => r.name)).toEqual(['where-repo']);
+    });
+
     it('should filter repos by name (case-insensitive)', async () => {
       await createRepo(createTestRepo({ name: 'case-filter-repo' }));
 

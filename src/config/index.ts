@@ -665,7 +665,7 @@ const handleConfigUpdate = async (newConfig: Configuration) => {
 // Initialize config loader
 function initializeConfigLoader() {
   const config = loadFullConfiguration();
-  _configLoader = new ConfigLoader(config);
+  _configLoader = new ConfigLoader(config as Configuration);
 
   // Handle configuration updates
   _configLoader.on('configurationChanged', handleConfigUpdate);

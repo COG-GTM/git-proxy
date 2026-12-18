@@ -98,9 +98,23 @@ describe('MongoDB Repo', async () => {
       const result = await getRepos(query);
 
       expect(mockConnect).toHaveBeenCalledWith('repos');
-      expect(mockFind).toHaveBeenCalledWith(query);
+      expect(mockFind).toHaveBeenCalledWith({ name: { $eq: 'sample' } });
       expect(mockToArray).toHaveBeenCalled();
       expect(result).toEqual(repoData);
+    });
+
+    it('should drop operator, dotted and unknown keys and wrap values in $eq', async () => {
+      mockToArray.mockResolvedValue([]);
+
+      await getRepos({
+        $where: 'sleep(5000) || true',
+        'users.canPush': 'alice',
+        _id: 'x',
+        url: { $ne: null },
+        project: 'finos',
+      } as never);
+
+      expect(mockFind).toHaveBeenCalledWith({ project: { $eq: 'finos' } });
     });
 
     it('should return empty array when no repos found', async () => {
@@ -117,7 +131,10 @@ describe('MongoDB Repo', async () => {
 
       await getRepos(query);
 
-      expect(mockFind).toHaveBeenCalledWith({ name: 'sample', project: 'Test-Project' });
+      expect(mockFind).toHaveBeenCalledWith({
+        name: { $eq: 'sample' },
+        project: { $eq: 'Test-Project' },
+      });
       expect(query).toEqual({ name: 'Sample', project: 'Test-Project' });
     });
   });

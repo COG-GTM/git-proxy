@@ -100,6 +100,33 @@ describe('File DB - Pushes', () => {
     });
   });
 
+  describe('getPushes filters', () => {
+    it('passes only allowlisted scalar filters to NeDB', async () => {
+      const cursor: any = {
+        projection: () => cursor,
+        sort: () => cursor,
+        exec: (cb: any) => cb(null, []),
+      };
+      const find = vi.spyOn(pushesModule.db, 'find').mockReturnValue(cursor);
+
+      await pushesModule.getPushes({
+        $where: 'true',
+        'attestation.reviewer.username': 'alice',
+        id: 'x',
+        authorised: { $ne: false },
+        type: 'push',
+        blocked: true,
+        url: 'https://github.com/finos/git-proxy.git',
+      } as never);
+
+      expect(find).toHaveBeenCalledWith({
+        blocked: true,
+        type: 'push',
+        url: 'https://github.com/finos/git-proxy.git',
+      });
+    });
+  });
+
   describe('list projections', () => {
     it('omits steps and diff from list queries but not from the detail view', async () => {
       const projection = vi.fn(() => cursor);

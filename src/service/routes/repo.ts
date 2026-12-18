@@ -20,6 +20,7 @@ import * as db from '../../db';
 import { getProxyURL } from '../urls';
 import { getAllProxiedHosts } from '../../db';
 import { RepoQuery } from '../../db/types';
+import { parseFilterQuery, REPO_FILTER_FIELDS } from '../../db/queryFilter';
 import { isAdminUser } from './utils';
 import { Proxy } from '../../proxy';
 import { handleErrorAndLog } from '../../utils/errors';
@@ -30,18 +31,7 @@ function repo(proxy: Proxy) {
 
   router.get('/', async (req: Request, res: Response) => {
     const proxyURL = getProxyURL(req);
-    const query: Partial<RepoQuery> = {};
-
-    for (const key in req.query) {
-      if (!key) continue;
-      if (key === 'limit' || key === 'skip') continue;
-
-      const rawValue = req.query[key];
-      let parsedValue: boolean | undefined;
-      if (rawValue === 'false') parsedValue = false;
-      if (rawValue === 'true') parsedValue = true;
-      query[key] = parsedValue ?? rawValue?.toString();
-    }
+    const query = parseFilterQuery<RepoQuery>(req.query, REPO_FILTER_FIELDS);
 
     const qd = await db.getRepos(query);
     res.send(qd.map((d) => ({ ...d, proxyURL })));

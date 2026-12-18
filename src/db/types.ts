@@ -182,6 +182,10 @@ export interface Sink {
   ensureSessionStoreReady?: () => Promise<void>;
   getRepoPushRollupsByCanonicalUrl: () => Promise<RepoPushRollupsByCanonicalUrl>;
   rebuildRepoPushRollups: () => Promise<RepoPushRollupsByCanonicalUrl>;
+  /**
+   * List pushes, newest first. Filters by exact match on `PUSH_FILTER_FIELDS`
+   * (src/db/queryFilter.ts) only; other keys and non-scalar values are ignored.
+   */
   getPushes: (query: Partial<PushQuery>) => Promise<Action[]>;
   getPushesForUserProfile: (emailVariants: string[], profileUsername: string) => Promise<Action[]>;
   writeAudit: (action: Action) => Promise<void>;
@@ -190,6 +194,10 @@ export interface Sink {
   authorise: (id: string, attestation?: CompletedAttestation) => Promise<{ message: string }>;
   cancel: (id: string) => Promise<{ message: string }>;
   reject: (id: string, rejection: Rejection) => Promise<{ message: string }>;
+  /**
+   * List repos. Filters by exact match on `REPO_FILTER_FIELDS` (src/db/queryFilter.ts)
+   * only, with `name` matched case-insensitively; other keys and non-scalar values are ignored.
+   */
   getRepos: (query?: Partial<RepoQuery>) => Promise<Repo[]>;
   getRepo: (name: string) => Promise<Repo | null>;
   getRepoByUrl: (url: string) => Promise<Repo | null>;

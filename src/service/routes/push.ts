@@ -17,6 +17,7 @@
 import express, { Request, Response } from 'express';
 import * as db from '../../db';
 import { PushQuery } from '../../db/types';
+import { parseFilterQuery, PUSH_FILTER_FIELDS } from '../../db/queryFilter';
 import { Action } from '../../proxy/actions';
 import { AttestationConfig } from '../../config/generated/config';
 import { getAttestationConfig } from '../../config';
@@ -33,18 +34,8 @@ const router = express.Router();
 router.get('/', async (req: Request, res: Response) => {
   const query: Partial<PushQuery> = {
     type: 'push',
+    ...parseFilterQuery<PushQuery>(req.query, PUSH_FILTER_FIELDS),
   };
-
-  for (const key in req.query) {
-    if (!key) continue;
-    if (key === 'limit' || key === 'skip') continue;
-
-    const rawValue = req.query[key];
-    let parsedValue: boolean | undefined;
-    if (rawValue === 'false') parsedValue = false;
-    if (rawValue === 'true') parsedValue = true;
-    query[key] = parsedValue ?? rawValue?.toString();
-  }
 
   res.send(await db.getPushes(query));
 });

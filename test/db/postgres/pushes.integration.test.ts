@@ -158,6 +158,25 @@ describe.runIf(shouldRunPostgresTests)('PostgreSQL Pushes Integration Tests', ()
       expect(result.every((p) => p.authorised === true)).toBe(true);
     });
 
+    it('ignores $where and operator values instead of evaluating them', async () => {
+      const all = await getPushes({});
+      const withWhere = await getPushes({ $where: 'false' } as never);
+      expect(withWhere.map((p) => p.id)).toEqual(all.map((p) => p.id));
+
+      const withOperator = await getPushes({ authorised: { $ne: null } } as never);
+      expect(withOperator.map((p) => p.id)).toEqual(all.map((p) => p.id));
+    });
+
+    it('filters by url', async () => {
+      await writeAudit(
+        createTestAction({ id: 'push-other-url', url: 'https://github.com/test/other.git' }),
+      );
+
+      const result = await getPushes({ type: 'push', url: 'https://github.com/test/other.git' });
+
+      expect(result.map((p) => p.id)).toEqual(['push-other-url']);
+    });
+
     it('does not leak _id', async () => {
       const result = await getPushes({});
       result.forEach((push) => {

@@ -93,6 +93,26 @@ describe.runIf(shouldRunPostgresTests)('PostgreSQL Repo Integration Tests', () =
       const names = all.map((r) => r.name);
       expect(names).toEqual(expect.arrayContaining(['list-1', 'list-2']));
     });
+
+    it('ignores $where and operator values instead of evaluating them', async () => {
+      await createRepo(
+        createTestRepo({
+          name: 'where-repo',
+          project: 'where-project',
+          url: 'https://example.com/where.git',
+        }),
+      );
+
+      const all = await getRepos();
+      const withWhere = await getRepos({ $where: 'false' } as never);
+      expect(withWhere.map((r) => r.name).sort()).toEqual(all.map((r) => r.name).sort());
+
+      const withOperator = await getRepos({
+        project: 'where-project',
+        name: { $ne: 'nothing' },
+      } as never);
+      expect(withOperator.map((r) => r.name)).toEqual(['where-repo']);
+    });
   });
 
   describe('permission membership', () => {

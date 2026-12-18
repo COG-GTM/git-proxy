@@ -44,6 +44,24 @@ describe('File DB', () => {
     });
   });
 
+  describe('getRepos', () => {
+    it('passes only allowlisted scalar filters to NeDB', async () => {
+      const find = vi
+        .spyOn(repoModule.db, 'find')
+        .mockImplementation((_query: unknown, cb: any) => cb(null, []));
+
+      await repoModule.getRepos({
+        $where: 'true',
+        'users.canPush': 'alice',
+        url: { $ne: null },
+        name: 'Sample',
+        project: 'finos',
+      } as never);
+
+      expect(find).toHaveBeenCalledWith({ name: 'sample', project: 'finos' }, expect.any(Function));
+    });
+  });
+
   describe('getRepoByUrl', () => {
     it('should get the repo using the url', async () => {
       const repoData: Partial<Repo> = {

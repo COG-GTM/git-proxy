@@ -97,7 +97,10 @@ export const configure = async (passport: PassportStatic): Promise<PassportStati
     try {
       const dbModule = await getDb();
       const user = await dbModule.findUser(username);
-      done(null, user);
+      if (!user) return done(null, user);
+      // The session user is exposed to every request handler; keep the password hash out of it.
+      const { password: _password, ...sessionUser } = user;
+      done(null, sessionUser);
     } catch (error: unknown) {
       done(error, null);
     }
