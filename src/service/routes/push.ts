@@ -16,6 +16,7 @@
 
 import express, { Request, Response } from 'express';
 import * as db from '../../db';
+import { isAdminUser } from './utils';
 import { PushQuery } from '../../db/types';
 import { Action } from '../../proxy/actions';
 import { AttestationConfig } from '../../config/generated/config';
@@ -73,7 +74,7 @@ router.get('/:id/permissions', async (req: Request<{ id: string }>, res: Respons
     res.status(404).send({ message: `Push request not found` });
     return;
   }
-  const canCancel = await db.canUserCancelPush(id, username);
+  const canCancel = await db.canUserCancelPush(id, username, isAdminUser(req.user));
   const canApproveReject =
     db.isPushPending(push) &&
     !(await isOwnPush(push, username)) &&
@@ -247,7 +248,7 @@ router.post('/:id/cancel', async (req: Request<{ id: string }>, res: Response) =
   }
   if (!isPendingOrRespond(push, res)) return;
 
-  const isAllowed = await db.canUserCancelPush(id, username);
+  const isAllowed = await db.canUserCancelPush(id, username, isAdminUser(req.user));
 
   if (isAllowed) {
     const result = await applyPendingDecision(res, () => db.cancel(id));

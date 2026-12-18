@@ -658,15 +658,17 @@ describe('Database clients', () => {
         // the original pusher (case-insensitively) and admins may cancel
         expect(await db.canUserCancelPush(push.id, pusher)).toBe(true);
         expect(await db.canUserCancelPush(push.id, pusher.toUpperCase())).toBe(true);
-        expect(await db.canUserCancelPush(push.id, admin)).toBe(true);
+        expect(await db.canUserCancelPush(push.id, admin, true)).toBe(true);
         // another contributor may not, even with push permission on the repo
         expect(await db.canUserCancelPush(push.id, contributor)).toBe(false);
+        // an account named like an admin is not enough without the admin role
+        expect(await db.canUserCancelPush(push.id, admin, false)).toBe(false);
         expect(await db.getPush(push.id)).toMatchObject({ canceled: false, blocked: true });
 
         // a pusher name that was never verified does not grant cancellation
         await db.writeAudit({ ...push, pusherVerified: false } as Action);
         expect(await db.canUserCancelPush(push.id, pusher)).toBe(false);
-        expect(await db.canUserCancelPush(push.id, admin)).toBe(true);
+        expect(await db.canUserCancelPush(push.id, admin, true)).toBe(true);
 
         // nobody may cancel a push that is no longer pending
         await db.writeAudit(push);
@@ -676,7 +678,7 @@ describe('Database clients', () => {
           reviewer: { username: admin, reviewerEmail: 'admin@test.com' },
         });
         expect(await db.canUserCancelPush(push.id, pusher)).toBe(false);
-        expect(await db.canUserCancelPush(push.id, admin)).toBe(false);
+        expect(await db.canUserCancelPush(push.id, admin, true)).toBe(false);
       } finally {
         await db.deletePush(push.id);
         await db.removeUserCanPush(repo._id, pusher);

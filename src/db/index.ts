@@ -202,8 +202,10 @@ export const canUserApproveRejectPush = async (id: string, user: string) => {
 /**
  * Only the user who made the push (as verified when the push was received) or
  * an administrator may cancel it, and only while it is still pending review.
+ * `isAdmin` is the caller's effective role as authenticated (e.g. JWT role
+ * mapping), not whatever a local account of the same name has.
  */
-export const canUserCancelPush = async (id: string, user: string) => {
+export const canUserCancelPush = async (id: string, user: string, isAdmin = false) => {
   const action = await getPush(id);
   if (!action || !isPushPending(action) || !user) {
     return false;
@@ -217,8 +219,7 @@ export const canUserCancelPush = async (id: string, user: string) => {
     return true;
   }
 
-  const account = await findUser(user);
-  return account?.admin === true;
+  return isAdmin;
 };
 
 export const runMigrations = (): Promise<void> => applyMigrations(start(), migrations);

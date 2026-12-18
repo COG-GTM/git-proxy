@@ -580,8 +580,8 @@ describe('Push API', () => {
     await db.writeAudit(TEST_PUSH);
     await loginAsCommitter();
     const canUserCancelPush = db.canUserCancelPush;
-    vi.spyOn(db, 'canUserCancelPush').mockImplementationOnce(async (id, user) => {
-      const allowed = await canUserCancelPush(id, user);
+    vi.spyOn(db, 'canUserCancelPush').mockImplementationOnce(async (id, user, isAdmin) => {
+      const allowed = await canUserCancelPush(id, user, isAdmin);
       await db.cancel(id);
       return !allowed;
     });
