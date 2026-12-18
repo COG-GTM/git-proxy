@@ -23,7 +23,7 @@ import { Configuration } from './types';
 import { serverConfig } from './env';
 import { getConfigFile } from './file';
 import { GIGABYTE, MEGABYTE } from '../constants';
-import { validateConfig } from './validators';
+import { parseGitProxyConfig, validateConfig } from './validators';
 import { getDeprecatedConfigWarnings } from './deprecatedFields';
 import { handleErrorAndLog, handleErrorAndThrow } from '../utils/errors';
 
@@ -633,8 +633,8 @@ export const getSSHConfig = () => {
 const handleConfigUpdate = async (newConfig: Configuration) => {
   console.log('Configuration updated from external source');
   try {
-    // 1. Validate new configuration using QuickType
-    const validatedConfig = Convert.toGitProxyConfig(JSON.stringify(newConfig));
+    // 1. Validate new configuration using QuickType, without echoing values in errors
+    const validatedConfig = parseGitProxyConfig(JSON.stringify(newConfig), 'updated configuration');
 
     // 2. Get proxy module dynamically to avoid circular dependency
     const proxy = (await import('../proxy/index.js')) as any;
