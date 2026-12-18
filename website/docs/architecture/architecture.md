@@ -130,7 +130,19 @@ Default username/password auth method. Note that this authentication method does
 Local accounts are seeded on startup:
 
 - When `NODE_ENV` is `development` or `test`, the documented test accounts are created: Admin (`admin`/`admin`) and User (`user`/`user`).
-- Otherwise only the `admin` account is created. Its password comes from the `GIT_PROXY_ADMIN_PASSWORD` environment variable (at least 8 characters) or is generated randomly and printed once to the service log. The password must be changed on first login. Logins with the published `admin`/`admin` and `user`/`user` credentials are rejected, and any account that still has one of those passwords from an earlier release has it replaced at startup and must change it on next login.
+- Otherwise only the `admin` account is created. Its password comes from the `GIT_PROXY_ADMIN_PASSWORD` environment variable (at least 8 characters) or is generated randomly and printed once to the service log. The password must be changed on first login. Until it is changed, every API call except `/api/auth/*` returns `428`. Change it through the API:
+
+  ```bash
+  curl -c git-proxy-cookie -H "Content-Type: application/json" \
+    -d '{"username":"admin","password":"<bootstrap password>"}' http://localhost:8080/api/auth/login
+  curl -b git-proxy-cookie -H "Content-Type: application/json" \
+    -d '{"currentPassword":"<bootstrap password>","newPassword":"<new password>"}' \
+    http://localhost:8080/api/auth/change-password
+  ```
+
+  If CSRF protection is enabled, also send the `csrf` cookie value in an `X-CSRF-TOKEN` header.
+
+- Logins with the published `admin`/`admin` and `user`/`user` credentials are rejected, and any account that still has one of those passwords from an earlier release has it replaced at startup and must change it on next login.
 
 Failed logins to `POST /api/auth/login` are limited per client address and username (see [`loginRateLimit`](#loginratelimit)).
 
@@ -220,6 +232,8 @@ GitProxy does not ship a cookie secret. Set it with the `GIT_PROXY_COOKIE_SECRET
 
 The `SameSite` attribute of the session cookie: `lax` (default), `strict` or `none`. `none` is only accepted by browsers over HTTPS and is only needed when the UI and API are on different sites.
 
+Do not use `strict` with `openidconnect` (or another identity provider on a different site): the browser does not send a `strict` cookie when the provider redirects back to GitProxy, so the callback cannot find the login session and sign-in fails.
+
 #### `allowAnonymousApiReads`
 
 When no JWT source is enabled in `apiAuthentication`, the `/api/v1/push`, `/api/v1/repo` and `/api/v1/user` endpoints require a logged-in session and return `401` otherwise. Set `"allowAnonymousApiReads": true` to explicitly allow unauthenticated `GET`/`HEAD` requests to those endpoints. Write requests always require authentication.
@@ -229,6 +243,8 @@ Default: `false`
 #### `trustProxy`
 
 The number of reverse proxies or load balancers in front of the GitProxy API whose `X-Forwarded-For` header is trusted (Express [`trust proxy`](https://expressjs.com/en/guide/behind-proxies.html)). With the default `0`, `X-Forwarded-For` is ignored and the socket address is used as the client IP, so clients cannot change their apparent IP to avoid rate limits. Set it to the exact number of hops in front of GitProxy so that rate limits apply to the real client address.
+
+`trustProxy` also decides whether `X-Forwarded-Proto` is trusted. When TLS is terminated by a proxy that forwards plain HTTP to GitProxy, the session cookie only gets the `Secure` flag if `trustProxy` covers that proxy.
 
 Default: `0`
 
@@ -478,7 +494,7 @@ For example, the Cypress UI tests need to call `getCSRFToken` before making requ
 
 ```js
 Cypress.Commands.add('getCSRFToken', () => {
-  return cy.request('GET', 'http://localhost:8080/api/v1/repo').then((res) => {
+  return cy.request('GET', 'http://localhost:8080/api/auth/config').then((res) => {
     let cookies = res.headers['set-cookie'];
 
     if (typeof cookies === 'string') {
@@ -719,7 +735,7 @@ Currently unused.
 
 Allows defining ways to authenticate to the API. This is useful for securing custom/automated solutions that rely on the GitProxy API, as well as adding an extra layer of security for the UI.
 
-If `apiAuthentication` is left empty, API endpoints will be publicly accesible.
+If `apiAuthentication` is left empty (or no JWT source is enabled), the `/api/v1/push`, `/api/v1/repo` and `/api/v1/user` endpoints require a logged-in session and return `401` otherwise. To allow unauthenticated `GET`/`HEAD` requests to them, set [`allowAnonymousApiReads`](#allowanonymousapireads) to `true`.
 
 Currently, only JWT auth is supported. This is implemented via the [`jwtAuthHandler` middleware](https://github.com/finos/git-proxy/blob/main/src/service/passport/jwtAuthHandler.ts). Aside of validating incoming access tokens, it can also assign roles based on the token payload.
 

@@ -131,8 +131,10 @@ export interface GitProxyConfig {
   serverPort?: number;
   /**
    * SameSite attribute of the session cookie (default "lax"). Use "strict" for the tightest
-   * cross-site protection. "none" is only honoured by browsers over HTTPS and should only be
-   * used when the UI is served from a different site than the API.
+   * cross-site protection, but note that it breaks sign-in with OpenID Connect (and other
+   * identity providers on a different site), because the browser does not send the cookie
+   * when the provider redirects back. "none" is only honoured by browsers over HTTPS and
+   * should only be used when the UI is served from a different site than the API.
    */
   sessionCookieSameSite?: SessionCookieSameSite;
   sessionMaxAgeHours?: number;
@@ -177,7 +179,8 @@ export interface GitProxyConfig {
    * trusted when determining the client IP (Express "trust proxy" setting). Defaults to 0,
    * which ignores X-Forwarded-For and uses the socket address, so clients cannot spoof their
    * IP to evade rate limiting. Set it to the exact number of proxies/load balancers in front
-   * of GitProxy.
+   * of GitProxy. This also controls whether X-Forwarded-Proto is trusted, which the session
+   * cookie uses to set its Secure flag when TLS is terminated by a proxy.
    */
   trustProxy?: number;
   /**
@@ -683,8 +686,10 @@ export enum SCMProviderType {
 
 /**
  * SameSite attribute of the session cookie (default "lax"). Use "strict" for the tightest
- * cross-site protection. "none" is only honoured by browsers over HTTPS and should only be
- * used when the UI is served from a different site than the API.
+ * cross-site protection, but note that it breaks sign-in with OpenID Connect (and other
+ * identity providers on a different site), because the browser does not send the cookie
+ * when the provider redirects back. "none" is only honoured by browsers over HTTPS and
+ * should only be used when the UI is served from a different site than the API.
  */
 export enum SessionCookieSameSite {
   Lax = 'lax',

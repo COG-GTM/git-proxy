@@ -86,7 +86,7 @@ Specific value: `"cookie secret"`
 | **Required** | No                 |
 | **Default**  | `"lax"`            |
 
-**Description:** SameSite attribute of the session cookie (default "lax"). Use "strict" for the tightest cross-site protection. "none" is only honoured by browsers over HTTPS and should only be used when the UI is served from a different site than the API.
+**Description:** SameSite attribute of the session cookie (default "lax"). Use "strict" for the tightest cross-site protection, but note that it breaks sign-in with OpenID Connect (and other identity providers on a different site), because the browser does not send the cookie when the provider redirects back. "none" is only honoured by browsers over HTTPS and should only be used when the UI is served from a different site than the API.
 
 Must be one of:
 * "lax"
@@ -108,7 +108,7 @@ Must be one of:
 | **Required** | No        |
 | **Default**  | `0`       |
 
-**Description:** Number of reverse-proxy hops in front of the API service whose X-Forwarded-For header is trusted when determining the client IP (Express "trust proxy" setting). Defaults to 0, which ignores X-Forwarded-For and uses the socket address, so clients cannot spoof their IP to evade rate limiting. Set it to the exact number of proxies/load balancers in front of GitProxy.
+**Description:** Number of reverse-proxy hops in front of the API service whose X-Forwarded-For header is trusted when determining the client IP (Express "trust proxy" setting). Defaults to 0, which ignores X-Forwarded-For and uses the socket address, so clients cannot spoof their IP to evade rate limiting. Set it to the exact number of proxies/load balancers in front of GitProxy. This also controls whether X-Forwarded-Proto is trusted, which the session cookie uses to set its Secure flag when TLS is terminated by a proxy.
 
 | Restrictions |        |
 | ------------ | ------ |
@@ -3307,4 +3307,4 @@ Specific value: `"ntlm"`
 </details>
 
 ----------------------------------------------------------------------------------------------------------------------------
-Generated using [json-schema-for-humans](https://github.com/coveooss/json-schema-for-humans) on 2026-12-18 at 16:20:41 +0000
+Generated using [json-schema-for-humans](https://github.com/coveooss/json-schema-for-humans) on 2026-12-18 at 16:30:38 +0000
