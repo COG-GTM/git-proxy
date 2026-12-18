@@ -28,6 +28,7 @@ import {
   isValidPrivateKeyPath,
   gitCacheDirName,
   legacyGitCacheDirName,
+  NO_PLAINTEXT_HTTP,
   removeLegacyGitCacheDir,
 } from '../src/config/ConfigLoader';
 import {
@@ -1245,6 +1246,22 @@ describe('Validation Helpers', () => {
       expect(isValidPrivateKeyPath('/tmp/a\nb')).toBe(false);
       expect(isValidPrivateKeyPath('')).toBe(false);
       expect(isValidPrivateKeyPath(undefined)).toBe(false);
+    });
+  });
+
+  describe('NO_PLAINTEXT_HTTP', () => {
+    it('makes git refuse plaintext http transports, including redirect targets', async () => {
+      const target = path.join(os.tmpdir(), `gp-nohttp-${Date.now()}`);
+      await expect(
+        promisify(execFile)(
+          'git',
+          [...NO_PLAINTEXT_HTTP, 'clone', 'http://127.0.0.1:9/x.git', target],
+          {
+            env: { ...process.env, GIT_TERMINAL_PROMPT: 'false' },
+          },
+        ),
+      ).rejects.toThrow(/transport 'http' not allowed/);
+      expect(fs.existsSync(target)).toBe(false);
     });
   });
 

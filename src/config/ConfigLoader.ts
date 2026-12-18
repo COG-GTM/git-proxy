@@ -30,6 +30,9 @@ import { redactUrlCredentials } from '../utils/redact';
 
 const execFileAsync = promisify(execFile);
 
+// Stops git from following an https:// redirect to plaintext http://.
+export const NO_PLAINTEXT_HTTP = ['-c', 'protocol.http.allow=never'];
+
 // Add path validation helper
 function isValidPath(filePath: string): boolean {
   if (!filePath || typeof filePath !== 'string') return false;
@@ -415,7 +418,11 @@ export class ConfigLoader extends EventEmitter {
       };
 
       try {
-        await execFileAsync('git', ['clone', source.repository, repoDir], execOptions);
+        await execFileAsync(
+          'git',
+          [...NO_PLAINTEXT_HTTP, 'clone', source.repository, repoDir],
+          execOptions,
+        );
         console.log('Repository cloned successfully');
       } catch (error: unknown) {
         throwRedacted(error, 'Failed to clone repository');
@@ -423,7 +430,11 @@ export class ConfigLoader extends EventEmitter {
     } else {
       console.log(`Fetching latest changes from ${safeRepository}`);
       try {
-        await execFileAsync('git', ['fetch', '--prune', 'origin'], gitOptions);
+        await execFileAsync(
+          'git',
+          [...NO_PLAINTEXT_HTTP, 'fetch', '--prune', 'origin'],
+          gitOptions,
+        );
         console.log('Repository fetched successfully');
       } catch (error: unknown) {
         throwRedacted(error, 'Failed to fetch repository');
