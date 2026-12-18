@@ -61,7 +61,7 @@ function parsePushDetailsTab(raw: string | null): PushDetailsTab {
     : 'commits';
 }
 
-type PushStatusTitle = 'Pending' | 'Approved' | 'Canceled' | 'Rejected';
+type PushStatusTitle = 'Pending' | 'Approved' | 'Canceled' | 'Rejected' | 'Error';
 
 /** Same primary link treatment as {@link RepositoryMainCell}. */
 const repoHeaderLinkClass =
@@ -250,7 +250,7 @@ const PushDetails = () => {
   const changeFileCount = countDiffFiles(diffText);
   const stepCount = push.steps?.length ?? 0;
 
-  let statusTitle: PushStatusTitle = push.attemptOf ? 'Rejected' : 'Pending';
+  let statusTitle: PushStatusTitle = push.attemptOf ? 'Error' : 'Pending';
   if (push.canceled) {
     statusTitle = 'Canceled';
   }
@@ -267,6 +267,7 @@ const PushDetails = () => {
     Approved: 'pullMerged',
     Canceled: 'issueClosedNotPlanned',
     Rejected: 'pullClosed',
+    Error: 'pullClosed',
   };
 
   const repoBranch = trimPrefixRefsHeads(push.branch ?? '');
