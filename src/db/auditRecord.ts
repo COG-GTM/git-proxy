@@ -16,7 +16,7 @@
 
 import { randomUUID } from 'crypto';
 import { activityPrimaryStatusFromFlags } from '../activity/activityPrimaryStatus';
-import { Action, Step } from '../proxy/actions';
+import { Action, RequestType, Step } from '../proxy/actions';
 import { AttemptReason } from '../proxy/processors/types';
 import { clipText } from './pushStorage';
 
@@ -131,6 +131,11 @@ export const buildAttemptRecord = (action: Action, reason: AttemptReason): Actio
  * @return {Action} the record to persist
  */
 export const planAuditRecord = (action: Action, existing: Action | null): Action => {
+  // Only pushes get a content-derived ID; other requests (e.g. ref discovery) are keyed by
+  // timestamp, carry no commits and have no pusher to verify.
+  if (action.type !== RequestType.PUSH) {
+    return action;
+  }
   if (!hasVerifiedPusher(action)) {
     return buildAttemptRecord(action, 'unverified-pusher');
   }

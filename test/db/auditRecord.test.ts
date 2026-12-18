@@ -85,6 +85,12 @@ describe('auditRecord', () => {
   });
 
   describe('planAuditRecord', () => {
+    it('stores a non-push request such as ref discovery as it is', () => {
+      const discovery = new Action('1000', RequestType.DEFAULT, 'GET', 1000, URL);
+      expect(planAuditRecord(discovery, null)).toBe(discovery);
+      expect(discovery.error).toBe(false);
+    });
+
     it('stores a verified push under its push ID when nothing is stored yet', () => {
       const action = verified('alice', { blocked: true });
       expect(planAuditRecord(action, null)).toBe(action);
