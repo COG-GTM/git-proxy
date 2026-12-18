@@ -28,6 +28,7 @@ import { exec as getPushedCommits } from '../../src/proxy/processors/push-action
 import { exec as checkHiddenCommits } from '../../src/proxy/processors/push-action/checkHiddenCommits';
 import { exec as getDiff } from '../../src/proxy/processors/push-action/getDiff';
 import { exec as scanDiff } from '../../src/proxy/processors/push-action/scanDiff';
+import { exec as checkEmptyBranch } from '../../src/proxy/processors/push-action/checkEmptyBranch';
 
 const SECRET = 'HIDDEN_IN_HISTORY_7f3a';
 
@@ -293,6 +294,70 @@ describe('push contents derived from the repository', () => {
 
     expect(action.error).toBe(true);
     expect(stepError(action, 'scanDiff')).toContain(SECRET);
+  });
+
+  it('scans merge commits even when git is configured to hide merge diffs', async () => {
+    git(client, ['checkout', '-q', '-b', 'merged']);
+    commitFile(client, 'src/main.txt', 'main\n', 'main change');
+    git(client, ['checkout', '-q', '-b', 'side-merge', base]);
+    commitFile(client, 'src/side.txt', 'side\n', 'side change');
+    git(client, ['checkout', '-q', 'merged']);
+    git(client, ['merge', '-q', '--no-ff', '--no-commit', 'side-merge']);
+    fs.writeFileSync(path.join(client, 'src/evil.txt'), `${SECRET}\n`);
+    git(client, ['add', 'src/evil.txt']);
+    git(client, ['commit', '-q', '-m', 'merge side']);
+    git(client, ['rm', '-q', 'src/evil.txt']);
+    git(client, ['commit', '-q', '-m', 'drop evil']);
+    const tip = gitText(client, ['rev-parse', 'HEAD']);
+
+    const body = receivePackBody(
+      EMPTY_COMMIT_HASH,
+      tip,
+      'refs/heads/merged',
+      thinPack(client, tip, [base]),
+    );
+    const action = await runChain(
+      makeAction(EMPTY_COMMIT_HASH, tip, 'refs/heads/merged', body),
+      body,
+    );
+    const req = { body } as Request;
+    await getDiff(req, action);
+    expect(action.diff).not.toContain(SECRET);
+
+    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+    vi.stubEnv('GIT_CONFIG_KEY_0', 'log.diffMerges');
+    vi.stubEnv('GIT_CONFIG_VALUE_0', 'off');
+    try {
+      await scanDiff(req, action);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(action.error).toBe(true);
+    expect(stepError(action, 'scanDiff')).toContain(SECRET);
+  });
+
+  it('lets a new branch whose commits are all stored as deltas past the empty-branch check', async () => {
+    git(client, ['checkout', '-q', '-b', 'all-deltas']);
+    const longMessage = 'Long shared commit message body. '.repeat(40);
+    let tip = base;
+    for (let i = 0; i < 6; i++) {
+      tip = commitFile(client, 'src/app.txt', `d${i}\n`, `${longMessage}\n\nchange ${i}`);
+    }
+    const body = receivePackBody(
+      EMPTY_COMMIT_HASH,
+      tip,
+      'refs/heads/all-deltas',
+      thinPack(client, tip, [base]),
+    );
+    const action = await runChain(
+      makeAction(EMPTY_COMMIT_HASH, tip, 'refs/heads/all-deltas', body),
+      body,
+    );
+    await checkEmptyBranch({ body } as Request, action);
+
+    expect(action.error).toBe(false);
+    expect(action.commitData).toHaveLength(6);
   });
 
   it('scans the commits a tag push introduces', async () => {

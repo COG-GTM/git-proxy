@@ -183,6 +183,10 @@ const getCommitPatches = async (action: Action): Promise<string> => {
   return runGit(
     `${action.proxyGitPath}/${action.repoName}`,
     [
+      // pin the merge diff format so host config (log.diffMerges) cannot hide merges;
+      // git before 2.31 ignores the unknown key
+      '-c',
+      'log.diffMerges=first-parent',
       'log',
       '--no-walk=unsorted',
       '--stdin',
