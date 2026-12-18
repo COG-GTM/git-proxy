@@ -41,6 +41,13 @@ describe.runIf(process.env.RUN_MONGO_TESTS === 'true')('MongoDB repository activ
 
   afterEach(() => vi.restoreAllMocks());
 
+  // review decisions only apply to pending pushes, so reopen the push before each simulated write
+  const reopen = async () =>
+    (await connect('pushes')).updateOne(
+      { id: 'recovery' },
+      { $set: { authorised: false, canceled: false } },
+    );
+
   it('migrates historical activity once before repository reads', async () => {
     const collection = await connect('pushes');
     const action = makePush();
@@ -129,6 +136,7 @@ describe.runIf(process.env.RUN_MONGO_TESTS === 'true')('MongoDB repository activ
       .spyOn(Collection.prototype, 'replaceOne')
       .mockImplementation(async function (filter, replacement, options) {
         if (this.collectionName === 'pushes' && attempts++ < conflicts) {
+          await reopen();
           await pushes.authorise('recovery');
         }
         return original.call(this, filter, replacement, options);
@@ -357,6 +365,7 @@ describe.runIf(process.env.RUN_MONGO_TESTS === 'true')('MongoDB repository activ
       .mockImplementation(async function (filter, update, options) {
         if (this.collectionName === 'repoPushActivity' && update.$set?.ready === true) {
           refreshes++;
+          await reopen();
           if (refreshes % 2) await pushes.authorise('recovery');
           else await pushes.cancel('recovery');
         }

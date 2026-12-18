@@ -644,15 +644,22 @@ describe('test git-proxy-cli', function () {
 
   describe('test git-proxy-cli :: git push administration', function () {
     const pushId = `0000000000000000000000000000000000000000__${Date.now()}`;
+    // each review decision needs its own pending push
+    const rejectPushId = `1111111111111111111111111111111111111111__${Date.now()}`;
+    const cancelPushId = `2222222222222222222222222222222222222222__${Date.now()}`;
 
     beforeAll(async function () {
       await helper.addRepoToDb(TEST_REPO_CONFIG);
       await helper.addUserToDb(TEST_USER, TEST_PASSWORD, TEST_EMAIL, TEST_GIT_ACCOUNT);
-      await helper.addGitPushToDb(pushId, TEST_REPO_CONFIG.url, TEST_USER, TEST_EMAIL);
+      for (const id of [pushId, rejectPushId, cancelPushId]) {
+        await helper.addGitPushToDb(id, TEST_REPO_CONFIG.url, TEST_USER, TEST_EMAIL);
+      }
     });
 
     afterAll(async function () {
-      await helper.removeGitPushFromDb(pushId);
+      for (const id of [pushId, rejectPushId, cancelPushId]) {
+        await helper.removeGitPushFromDb(id);
+      }
       await helper.removeUserFromDb(TEST_USER);
       await helper.removeRepoFromDb(TEST_REPO_CONFIG.url);
     });
@@ -778,15 +785,15 @@ describe('test git-proxy-cli', function () {
         let expectedErrorMessages = null;
         await helper.runCli(cli, expectedExitCode, expectedMessages, expectedErrorMessages);
 
-        cli = `${CLI_PATH} reject --id ${pushId} --reason "Rejected via CLI test"`;
+        cli = `${CLI_PATH} reject --id ${rejectPushId} --reason "Rejected via CLI test"`;
         expectedExitCode = 0;
-        expectedMessages = [`Reject: ID: '${pushId}': OK`];
+        expectedMessages = [`Reject: ID: '${rejectPushId}': OK`];
         expectedErrorMessages = null;
         await helper.runCli(cli, expectedExitCode, expectedMessages, expectedErrorMessages);
 
         cli = `${CLI_PATH} ls --authorised false --canceled false --rejected true`;
         expectedExitCode = 0;
-        expectedMessages = [pushId, TEST_REPO];
+        expectedMessages = [rejectPushId, TEST_REPO];
         expectedErrorMessages = null;
         await helper.runCli(cli, expectedExitCode, expectedMessages, expectedErrorMessages);
       } finally {
@@ -805,15 +812,15 @@ describe('test git-proxy-cli', function () {
         let expectedErrorMessages = null;
         await helper.runCli(cli, expectedExitCode, expectedMessages, expectedErrorMessages);
 
-        cli = `${CLI_PATH} cancel --id ${pushId}`;
+        cli = `${CLI_PATH} cancel --id ${cancelPushId}`;
         expectedExitCode = 0;
-        expectedMessages = [`Cancel: ID: '${pushId}': OK`];
+        expectedMessages = [`Cancel: ID: '${cancelPushId}': OK`];
         expectedErrorMessages = null;
         await helper.runCli(cli, expectedExitCode, expectedMessages, expectedErrorMessages);
 
         cli = `${CLI_PATH} ls --authorised false --canceled true --rejected false`;
         expectedExitCode = 0;
-        expectedMessages = [pushId, TEST_REPO];
+        expectedMessages = [cancelPushId, TEST_REPO];
         expectedErrorMessages = null;
         await helper.runCli(cli, expectedExitCode, expectedMessages, expectedErrorMessages);
       } finally {
