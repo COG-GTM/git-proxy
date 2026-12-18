@@ -376,9 +376,13 @@ export const getUserActivityTabCountsByUsername = async (): Promise<
   const counts = new Map<string, RepoActivityTabCounts>();
 
   // Walk the push list one page at a time so memory stays bounded by the page size.
+  // Pushes inserted between pages shift rows onto the next page; count each id once.
+  const seen = new Set<string>();
   for (let skip = 0; ; skip += USER_ACTIVITY_PAGE_SIZE) {
     const pushes = await sink.getPushes({ type: 'push' }, { limit: USER_ACTIVITY_PAGE_SIZE, skip });
-    tallyUserActivity(pushes, emailToUsername, counts);
+    const fresh = pushes.filter((push) => !seen.has(push.id));
+    for (const push of fresh) seen.add(push.id);
+    tallyUserActivity(fresh, emailToUsername, counts);
     if (pushes.length < USER_ACTIVITY_PAGE_SIZE) break;
   }
 
