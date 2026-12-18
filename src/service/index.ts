@@ -190,8 +190,9 @@ async function createApp(proxy: Proxy): Promise<Express> {
   }
   app.use(passport.initialize());
   app.use(passport.session());
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
+  // Reject compressed request bodies (415) so they never reach zlib/Brotli decoders.
+  app.use(express.json({ inflate: false }));
+  app.use(express.urlencoded({ extended: true, inflate: false }));
   app.use('/', routes(proxy));
   app.use('/', express.static(absBuildPath));
   app.get('/*path', (_req, res) => {
