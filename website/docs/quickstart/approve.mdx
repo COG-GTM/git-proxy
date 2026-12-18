@@ -39,6 +39,14 @@ curl -H "Content-Type: application/json" -c git-proxy-cookie -X POST \
   -d '{"username":"admin","password":"<admin password>"}' http://localhost:8080/api/auth/login
 ```
 
+On a first login with the bootstrap password, every other API call returns `428` until the password is changed. Change it first:
+
+```bash
+curl -H "Content-Type: application/json" -b git-proxy-cookie -X POST \
+  -d '{"currentPassword":"<admin password>","newPassword":"<new password>"}' \
+  http://localhost:8080/api/auth/change-password
+```
+
 #### 3. Retrieve push with `ID` from database
 
 Using the [cookie](/docs/quickstart/approve#2-authenticate-with-the-api) generated, execute a `GET` request to confirm that your push with `ID` exists in the database:
@@ -105,6 +113,8 @@ Use the `admin` account to authenticate and obtain a cookie. Outside `NODE_ENV=d
 $ npx -- @finos/git-proxy-cli login --username admin --password '<admin password>'
 Login "admin" <admin@place.com> (admin): OK
 ```
+
+On a first login with the bootstrap password, every other API call returns `428` until the password is changed. The CLI cannot change passwords, so change it first with the [REST API](#2-authenticate-with-the-api) and then log in with the CLI again.
 
 #### 3. Approve the push with `ID`
 
