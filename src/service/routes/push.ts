@@ -22,6 +22,7 @@ import { Action } from '../../proxy/actions';
 import { AttestationConfig } from '../../config/generated/config';
 import { getAttestationConfig } from '../../config';
 import { AttestationAnswer, Rejection } from '../../proxy/processors/types';
+import { resolvePushListPage } from './pushListPage';
 
 interface AuthoriseRequest {
   params: {
@@ -37,7 +38,7 @@ router.get('/', async (req: Request, res: Response) => {
     ...parseFilterQuery<PushQuery>(req.query, PUSH_FILTER_FIELDS),
   };
 
-  res.send(await db.getPushes(query));
+  res.send(await db.getPushes(query, resolvePushListPage(req.query)));
 });
 
 router.get('/:id', async (req: Request<{ id: string }>, res: Response) => {
@@ -72,7 +73,7 @@ router.post('/:id/reject', async (req: Request<{ id: string }>, res: Response) =
   }
 
   // Get the push request
-  const push = await getValidPushOrRespond(id, res);
+  const push = await getValidPushOrRespond(id, res, 'rejected');
   if (!push) return;
 
   if (await isOwnPush(push, username)) {
@@ -141,7 +142,7 @@ router.post(
 
     const { username } = req.user as { username: string };
 
-    const push = await getValidPushOrRespond(id, res);
+    const push = await getValidPushOrRespond(id, res, 'approved');
     if (!push) return;
 
     // A record written before pusher identity was verified carries whatever the
@@ -208,6 +209,11 @@ router.post('/:id/cancel', async (req: Request<{ id: string }>, res: Response) =
   const id = req.params.id;
   const { username } = req.user as { username: string };
 
+  if ((await db.getPush(id))?.attemptOf) {
+    res.status(409).send({ message: attemptDecisionMessage('canceled') });
+    return;
+  }
+
   const isAllowed = await db.canUserCancelPush(id, username);
 
   if (isAllowed) {
@@ -222,12 +228,24 @@ router.post('/:id/cancel', async (req: Request<{ id: string }>, res: Response) =
   }
 });
 
-async function getValidPushOrRespond(id: string, res: Response) {
+// Attempt records hold no commits to review and stand in for a push ID they were kept away
+// from; no decision applies to them.
+function attemptDecisionMessage(decision: 'approved' | 'rejected' | 'canceled'): string {
+  return `This is a recorded push attempt, not a push awaiting review, and cannot be ${decision}.`;
+}
+
+async function getValidPushOrRespond(id: string, res: Response, decision: 'approved' | 'rejected') {
   console.log('getValidPushOrRespond', { id });
   const push = await db.getPush(id);
 
   if (!push) {
     res.status(404).send({ message: `Push request not found` });
+    return null;
+  }
+
+  // Checked before the pusher: unverified attempt records carry no user.
+  if (push.attemptOf) {
+    res.status(409).send({ message: attemptDecisionMessage(decision) });
     return null;
   }
 

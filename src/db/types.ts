@@ -30,6 +30,16 @@ export type PushQuery = {
   rejected: boolean;
 };
 
+/**
+ * Window over a newest-first push list. Omitted fields leave that side unbounded, which only
+ * internal callers (migrations, aggregations) may rely on; API routes always pass a bounded
+ * `limit` resolved from `limits.pushListDefaultPageSize` / `limits.pushListMaxPageSize`.
+ */
+export type PushPage = {
+  limit?: number;
+  skip?: number;
+};
+
 export type RepoQuery = {
   name: string;
   url: string;
@@ -186,18 +196,18 @@ export interface Sink {
    * List pushes, newest first. Filters by exact match on `PUSH_FILTER_FIELDS`
    * (src/db/queryFilter.ts) only; other keys and non-scalar values are ignored.
    */
-  getPushes: (query: Partial<PushQuery>) => Promise<Action[]>;
-  getPushesForUserProfile: (emailVariants: string[], profileUsername: string) => Promise<Action[]>;
+  getPushes: (query: Partial<PushQuery>, page?: PushPage) => Promise<Action[]>;
+  getPushesForUserProfile: (
+    emailVariants: string[],
+    profileUsername: string,
+    page?: PushPage,
+  ) => Promise<Action[]>;
   writeAudit: (action: Action) => Promise<void>;
   getPush: (id: string) => Promise<Action | null>;
   deletePush: (id: string) => Promise<void>;
   authorise: (id: string, attestation?: CompletedAttestation) => Promise<{ message: string }>;
   cancel: (id: string) => Promise<{ message: string }>;
   reject: (id: string, rejection: Rejection) => Promise<{ message: string }>;
-  /**
-   * List repos. Filters by exact match on `REPO_FILTER_FIELDS` (src/db/queryFilter.ts)
-   * only, with `name` matched case-insensitively; other keys and non-scalar values are ignored.
-   */
   getRepos: (query?: Partial<RepoQuery>) => Promise<Repo[]>;
   getRepo: (name: string) => Promise<Repo | null>;
   getRepoByUrl: (url: string) => Promise<Repo | null>;

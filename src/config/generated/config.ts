@@ -14,12 +14,19 @@
  */
 export interface GitProxyConfig {
   /**
+   * When JWT API authentication is not enabled, the /api/v1/push, /api/v1/repo and
+   * /api/v1/user endpoints require a logged-in session. Set to true to explicitly allow
+   * unauthenticated read-only (GET/HEAD) requests to those endpoints. Write requests always
+   * require authentication. Defaults to false.
+   */
+  allowAnonymousApiReads?: boolean;
+  /**
    * Third party APIs
    */
   api?: API;
   /**
-   * List of authentication sources for API endpoints. May be empty, in which case all
-   * endpoints are public.
+   * List of authentication sources for API endpoints. When no JWT source is enabled, API
+   * endpoints require a logged-in session (see allowAnonymousApiReads).
    */
   apiAuthentication?: AuthenticationElement[];
   /**
@@ -55,6 +62,13 @@ export interface GitProxyConfig {
    * Customisable e-mail address to share in proxy responses and warnings
    */
   contactEmail?: string;
+  /**
+   * Secret used to sign the session cookie. Can also be set with the GIT_PROXY_COOKIE_SECRET
+   * environment variable, which takes precedence over this value. Use at least 32 random
+   * bytes. The previously published default value "cookie secret" is rejected. When unset, a
+   * random secret is generated at startup, so sessions do not survive a restart and are not
+   * shared between instances; set it explicitly for multi-instance deployments.
+   */
   cookieSecret?: string;
   /**
    * Flag to enable CSRF protections for UI
@@ -84,6 +98,11 @@ export interface GitProxyConfig {
    * Configuration for various limits
    */
   limits?: Limits;
+  /**
+   * Rate limiting for POST /api/auth/login. Only failed login attempts are counted, keyed by
+   * client IP (see trustProxy) and username. Defaults to 10 failed attempts per 15 minutes.
+   */
+  loginRateLimit?: LoginRateLimit;
   /**
    * List of plugins to integrate on GitProxy's push or pull actions. Each value is either a
    * file path or a module name.
@@ -115,6 +134,14 @@ export interface GitProxyConfig {
    * environment variable, which takes precedence over this value.
    */
   serverPort?: number;
+  /**
+   * SameSite attribute of the session cookie (default "lax"). Use "strict" for the tightest
+   * cross-site protection, but note that it breaks sign-in with OpenID Connect (and other
+   * identity providers on a different site), because the browser does not send the cookie
+   * when the provider redirects back. "none" is only honoured by browsers over HTTPS and
+   * should only be used when the UI is served from a different site than the API.
+   */
+  sessionCookieSameSite?: SessionCookieSameSite;
   sessionMaxAgeHours?: number;
   /**
    * Stream per-step validation progress messages to the git client's terminal during a push,
@@ -152,6 +179,15 @@ export interface GitProxyConfig {
    * TLS configuration for secure connections
    */
   tls?: TLS;
+  /**
+   * Number of reverse-proxy hops in front of the API service whose X-Forwarded-For header is
+   * trusted when determining the client IP (Express "trust proxy" setting). Defaults to 0,
+   * which ignores X-Forwarded-For and uses the socket address, so clients cannot spoof their
+   * IP to evade rate limiting. Set it to the exact number of proxies/load balancers in front
+   * of GitProxy. This also controls whether X-Forwarded-Proto is trusted, which the session
+   * cookie uses to set its Secure flag when TLS is terminated by a proxy.
+   */
+  trustProxy?: number;
   /**
    * Host of the GitProxy UI. Can also be set with the GIT_PROXY_UI_HOST environment variable,
    * which takes precedence over this value.
@@ -606,6 +642,34 @@ export interface Limits {
    * Maximum size of a pack file in bytes (default 1GB)
    */
   maxPackSizeBytes?: number;
+  /**
+   * Number of pushes returned by GET /api/v1/push and GET /api/v1/user/:id/activity when the
+   * request has no valid limit query parameter (default 100). Capped by pushListMaxPageSize.
+   */
+  pushListDefaultPageSize?: number;
+  /**
+   * Largest page of pushes GET /api/v1/push and GET /api/v1/user/:id/activity return; larger
+   * limit query parameters are reduced to this value (default 1000). Use skip to read further
+   * pages.
+   */
+  pushListMaxPageSize?: number;
+}
+
+/**
+ * Rate limiting for POST /api/auth/login. Only failed login attempts are counted, keyed by
+ * client IP (see trustProxy) and username. Defaults to 10 failed attempts per 15 minutes.
+ */
+export interface LoginRateLimit {
+  /**
+   * How many failed login attempts to allow per client IP and username within the window
+   * (default 10).
+   */
+  limit: number;
+  /**
+   * How long to remember failed login attempts for, in milliseconds (default 900000, 15
+   * minutes).
+   */
+  windowMs: number;
 }
 
 /**
@@ -658,6 +722,19 @@ export enum SCMProviderType {
   Forgejo = 'forgejo',
   Github = 'github',
   Gitlab = 'gitlab',
+}
+
+/**
+ * SameSite attribute of the session cookie (default "lax"). Use "strict" for the tightest
+ * cross-site protection, but note that it breaks sign-in with OpenID Connect (and other
+ * identity providers on a different site), because the browser does not send the cookie
+ * when the provider redirects back. "none" is only honoured by browsers over HTTPS and
+ * should only be used when the UI is served from a different site than the API.
+ */
+export enum SessionCookieSameSite {
+  Lax = 'lax',
+  None = 'none',
+  Strict = 'strict',
 }
 
 /**
@@ -1146,6 +1223,7 @@ function r(name: string) {
 const typeMap: any = {
   GitProxyConfig: o(
     [
+      { json: 'allowAnonymousApiReads', js: 'allowAnonymousApiReads', typ: u(undefined, true) },
       { json: 'api', js: 'api', typ: u(undefined, r('API')) },
       {
         json: 'apiAuthentication',
@@ -1178,12 +1256,18 @@ const typeMap: any = {
       { json: 'httpsServerPort', js: 'httpsServerPort', typ: u(undefined, 3.14) },
       { json: 'httpsUiPort', js: 'httpsUiPort', typ: u(undefined, 3.14) },
       { json: 'limits', js: 'limits', typ: u(undefined, r('Limits')) },
+      { json: 'loginRateLimit', js: 'loginRateLimit', typ: u(undefined, r('LoginRateLimit')) },
       { json: 'plugins', js: 'plugins', typ: u(undefined, a('')) },
       { json: 'privateOrganizations', js: 'privateOrganizations', typ: u(undefined, a('any')) },
       { json: 'proxyUrl', js: 'proxyUrl', typ: u(undefined, '') },
       { json: 'rateLimit', js: 'rateLimit', typ: u(undefined, r('RateLimit')) },
       { json: 'scmProviders', js: 'scmProviders', typ: u(undefined, a(r('SCMProvider'))) },
       { json: 'serverPort', js: 'serverPort', typ: u(undefined, 3.14) },
+      {
+        json: 'sessionCookieSameSite',
+        js: 'sessionCookieSameSite',
+        typ: u(undefined, r('SessionCookieSameSite')),
+      },
       { json: 'sessionMaxAgeHours', js: 'sessionMaxAgeHours', typ: u(undefined, 3.14) },
       { json: 'sidebandProgress', js: 'sidebandProgress', typ: u(undefined, true) },
       { json: 'sink', js: 'sink', typ: u(undefined, a(r('Database'))) },
@@ -1192,6 +1276,7 @@ const typeMap: any = {
       { json: 'sslKeyPemPath', js: 'sslKeyPemPath', typ: u(undefined, '') },
       { json: 'tempPassword', js: 'tempPassword', typ: u(undefined, r('TempPassword')) },
       { json: 'tls', js: 'tls', typ: u(undefined, r('TLS')) },
+      { json: 'trustProxy', js: 'trustProxy', typ: u(undefined, 0) },
       { json: 'uiHost', js: 'uiHost', typ: u(undefined, '') },
       { json: 'uiPort', js: 'uiPort', typ: u(undefined, 3.14) },
       { json: 'uiRouteAuth', js: 'uiRouteAuth', typ: u(undefined, r('UIRouteAuth')) },
@@ -1370,6 +1455,15 @@ const typeMap: any = {
       { json: 'maxPackExpansionRatio', js: 'maxPackExpansionRatio', typ: u(undefined, 3.14) },
       { json: 'maxPackObjects', js: 'maxPackObjects', typ: u(undefined, 3.14) },
       { json: 'maxPackSizeBytes', js: 'maxPackSizeBytes', typ: u(undefined, 3.14) },
+      { json: 'pushListDefaultPageSize', js: 'pushListDefaultPageSize', typ: u(undefined, 0) },
+      { json: 'pushListMaxPageSize', js: 'pushListMaxPageSize', typ: u(undefined, 0) },
+    ],
+    false,
+  ),
+  LoginRateLimit: o(
+    [
+      { json: 'limit', js: 'limit', typ: 3.14 },
+      { json: 'windowMs', js: 'windowMs', typ: 3.14 },
     ],
     false,
   ),
@@ -1511,6 +1605,7 @@ const typeMap: any = {
   ),
   AuthenticationElementType: ['ActiveDirectory', 'jwt', 'local', 'openidconnect'],
   SCMProviderType: ['forgejo', 'github', 'gitlab'],
+  SessionCookieSameSite: ['lax', 'none', 'strict'],
   DatabaseType: ['fs', 'mongo', 'postgres'],
   AuthType: ['basic', 'ntlm'],
 };

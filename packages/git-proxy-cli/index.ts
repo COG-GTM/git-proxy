@@ -32,6 +32,8 @@ const { GIT_PROXY_UI_HOST: uiHost = 'http://localhost', GIT_PROXY_UI_PORT: uiPor
   process.env;
 
 const baseUrl = `${uiHost}:${uiPort}`;
+/** Rows requested per list page; the server caps it at `limits.pushListMaxPageSize`. */
+const PUSH_LIST_PAGE_SIZE = 1000;
 
 axios.defaults.timeout = 30000;
 
@@ -106,10 +108,22 @@ async function getGitPushes(filters: Partial<PushQuery>) {
 
   try {
     const cookies = JSON.parse(fs.readFileSync(GIT_PROXY_COOKIE_FILE, 'utf8'));
-    const { data } = await axios.get<Action[]>(`${baseUrl}/api/v1/push/`, {
-      headers: { Cookie: cookies },
-      params: filters,
-    });
+    // The list endpoint is paginated and may cap the page below the requested size
+    // (limits.pushListMaxPageSize), so read pages until one brings no new pushes. A server
+    // without pagination ignores `skip` and repeats its full list, which also ends the loop.
+    const data: Action[] = [];
+    const seen = new Set<string>();
+    for (let skip = 0; ;) {
+      const { data: page } = await axios.get<Action[]>(`${baseUrl}/api/v1/push/`, {
+        headers: { Cookie: cookies },
+        params: { ...filters, limit: PUSH_LIST_PAGE_SIZE, skip },
+      });
+      const fresh = page.filter((push) => !seen.has(push.id));
+      if (fresh.length === 0) break;
+      for (const push of fresh) seen.add(push.id);
+      data.push(...fresh);
+      skip += page.length;
+    }
 
     const records = data.map((push: Action) => {
       const {
@@ -118,7 +132,7 @@ async function getGitPushes(filters: Partial<PushQuery>) {
         branch,
         commitFrom,
         commitTo,
-        commitData,
+        commitSummary,
         error,
         canceled,
         rejected,
@@ -138,27 +152,7 @@ async function getGitPushes(filters: Partial<PushQuery>) {
         branch,
         commitFrom,
         commitTo,
-        commitData: commitData?.map(
-          ({
-            message,
-            committer,
-            committerEmail,
-            author,
-            authorEmail,
-            commitTimestamp,
-            tree,
-            parent,
-          }) => ({
-            message,
-            committer,
-            committerEmail,
-            author,
-            authorEmail,
-            commitTimestamp,
-            tree,
-            parent,
-          }),
-        ),
+        commitSummary,
         error,
         canceled,
         rejected,

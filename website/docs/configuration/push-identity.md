@@ -124,6 +124,12 @@ Push blocked: no SCM provider is configured for host 'git.example.com', so the p
 
 Once attributed, `checkUserPushPermission` checks the resolved user against the repository's `canPush` list, and the dashboard's four-eyes rule compares the reviewer against the resolved user.
 
+## How unidentified pushes are audited
+
+Every push request is audited, including ones rejected before the pusher was identified. Only a push whose pusher was verified (from a dashboard session or a credential the SCM vouched for) is stored under its push ID, the ID derived from the repository, ref and commit range that reviewers approve. Any other request is stored as a separate attempt record under its own `attempt-…` ID, with `attemptOf` naming the push ID it targeted. Attempt records keep the step outcomes and error messages, truncated to 1 KiB per field, but no commit data, diff or logs, and they cannot be approved.
+
+A verified push also becomes an attempt record when its push ID already holds an approved or pending push from a different verified pusher, so that push's approval and attestation are never overwritten. That push is rejected with the reason, and automatic approval or rejection does not run for it. A push recorded before pusher verification existed is not protected this way: it cannot be approved, and pushing again replaces it, as described below.
+
 ## Upgrading an existing deployment
 
 This is a breaking change. Previously, when a token could not be resolved or the resolved account was not linked, GitProxy fell back to the last commit's `committer` line as the pusher. That fallback is gone.

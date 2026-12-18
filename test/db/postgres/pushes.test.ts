@@ -55,6 +55,24 @@ describe('PostgreSQL - Pushes', async () => {
       expect(sql).toMatch(/ORDER BY timestamp DESC/);
     });
 
+    it('appends LIMIT and OFFSET as bound parameters after the filters', async () => {
+      mockQuery.mockResolvedValue({ rowCount: 0, rows: [] });
+
+      await getPushes({ allowPush: true }, { limit: 25, skip: 50 });
+      await getPushesForUserProfile(['a@b.com'], 'alice', { limit: 10 });
+      await getPushes({}, { limit: 0, skip: -3 });
+
+      const [sql, params] = mockQuery.mock.calls[0];
+      expect(sql).toMatch(/ORDER BY timestamp DESC, id ASC LIMIT \$2 OFFSET \$3$/);
+      expect(params).toEqual([true, 25, 50]);
+      const [profileSql, profileParams] = mockQuery.mock.calls[1];
+      expect(profileSql).toMatch(/LIMIT \$3$/);
+      expect(profileParams).toEqual(['alice', ['a@b.com'], 10]);
+      const [invalidSql, invalidParams] = mockQuery.mock.calls[2];
+      expect(invalidSql).not.toMatch(/LIMIT|OFFSET/);
+      expect(invalidParams).toEqual([]);
+    });
+
     it('translates allowPush to the snake_case column', async () => {
       mockQuery.mockResolvedValue({ rowCount: 0, rows: [] });
 
@@ -82,7 +100,7 @@ describe('PostgreSQL - Pushes', async () => {
       await getPushes({ $where: 'true', authorised: { $ne: false } } as never);
 
       const [sql, params] = mockQuery.mock.calls[0];
-      expect(sql).toMatch(/FROM pushes\s+ORDER BY timestamp DESC$/);
+      expect(sql).toMatch(/FROM pushes\s+ORDER BY timestamp DESC, id ASC$/);
       expect(params).toEqual([]);
     });
 
@@ -92,7 +110,7 @@ describe('PostgreSQL - Pushes', async () => {
       await getPushes({ id: 'x' } as never);
 
       const [sql, params] = mockQuery.mock.calls[0];
-      expect(sql).toMatch(/FROM pushes\s+ORDER BY timestamp DESC$/);
+      expect(sql).toMatch(/FROM pushes\s+ORDER BY timestamp DESC, id ASC$/);
       expect(params).toEqual([]);
     });
   });

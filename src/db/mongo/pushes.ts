@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { Document, Filter } from 'mongodb';
 import { findDocuments, findOneDocument } from './helper';
 import {
   activityCollections,
@@ -25,7 +26,8 @@ export { getRepoPushRollupsByCanonicalUrl, rebuildRepoPushRollups } from './repo
 import { Action } from '../../proxy/actions';
 import { pushListProjection } from '../pushProjection';
 import { compactPush, restorePush } from '../pushStorage';
-import { PushQuery } from '../types';
+import { PushPage, PushQuery } from '../types';
+import { pushListSort, resolvePushPage } from '../pushPage';
 import { pickPushFilter, toEqFilter } from '../queryFilter';
 import { CompletedAttestation, Rejection } from '../../proxy/processors/types';
 import { buildUserProfilePushFilter } from '../userProfilePushQuery';
@@ -40,33 +42,31 @@ const defaultPushQuery: Partial<PushQuery> = {
   type: 'push',
 };
 
-export const getPushes = async (
-  query: Partial<PushQuery> = defaultPushQuery,
-): Promise<Action[]> => {
-  return findDocuments<Action>(
-    collectionName,
-    { ...toEqFilter(pickPushFilter(query)), '_activity.deleted': { $ne: true } },
-    {
-      projection: pushListProjection,
-      sort: { timestamp: -1 },
-    },
-  );
-};
-
-export const getPushesForUserProfile = async (
-  emailVariants: string[],
-  profileUsername: string,
-): Promise<Action[]> => {
-  const filter = buildUserProfilePushFilter(emailVariants, profileUsername);
+const findPushList = (filter: Filter<Document>, page?: PushPage): Promise<Action[]> => {
+  const { limit, skip } = resolvePushPage(page);
   return findDocuments<Action>(
     collectionName,
     { ...filter, '_activity.deleted': { $ne: true } },
     {
       projection: pushListProjection,
-      sort: { timestamp: -1 },
+      sort: pushListSort,
+      skip,
+      ...(limit !== undefined ? { limit } : {}),
     },
   );
 };
+
+export const getPushes = async (
+  query: Partial<PushQuery> = defaultPushQuery,
+  page?: PushPage,
+): Promise<Action[]> => findPushList(toEqFilter(pickPushFilter(query)), page);
+
+export const getPushesForUserProfile = async (
+  emailVariants: string[],
+  profileUsername: string,
+  page?: PushPage,
+): Promise<Action[]> =>
+  findPushList(buildUserProfilePushFilter(emailVariants, profileUsername), page);
 
 export const getPush = async (id: string): Promise<Action | null> => {
   const doc = await findOneDocument<Action>(collectionName, {

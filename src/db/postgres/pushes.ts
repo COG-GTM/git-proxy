@@ -18,7 +18,8 @@ import { Action } from '../../proxy/actions';
 import { CompletedAttestation, Rejection } from '../../proxy/processors/types';
 import { pushListProjection } from '../pushProjection';
 import { compactPush, restorePush } from '../pushStorage';
-import { PushQuery } from '../types';
+import { PushPage, PushQuery } from '../types';
+import { resolvePushPage } from '../pushPage';
 import { PUSH_FILTER_FIELDS, pickPushFilter } from '../queryFilter';
 export { getRepoPushRollupsByCanonicalUrl, rebuildRepoPushRollups } from './repoActivity';
 import { query, withTransaction } from './helper';
@@ -59,9 +60,25 @@ const listData = `(SELECT COALESCE(jsonb_object_agg(field, data->field), '{}'::j
  * mongo and fs backends feed to their query engines; the reviewer match is
  * case-insensitive on the exact username.
  */
+// Mirrors `pushListSort`; appends LIMIT/OFFSET placeholders to `values` when bounded.
+const pageClause = (values: unknown[], page?: PushPage): string => {
+  const { limit, skip } = resolvePushPage(page);
+  let clause = 'ORDER BY timestamp DESC, id ASC';
+  if (limit !== undefined) {
+    values.push(limit);
+    clause += ` LIMIT $${values.length}`;
+  }
+  if (skip > 0) {
+    values.push(skip);
+    clause += ` OFFSET $${values.length}`;
+  }
+  return clause;
+};
+
 export const getPushesForUserProfile = async (
   emailVariants: string[],
   profileUsername: string,
+  page?: PushPage,
 ): Promise<Action[]> => {
   const reviewerClause = `lower(data->'attestation'->'reviewer'->>'username') = lower($1)`;
   const values: unknown[] = [profileUsername];
@@ -73,13 +90,16 @@ export const getPushesForUserProfile = async (
   }
 
   const result = await query<{ data: unknown }>(
-    `SELECT ${listData} AS data FROM pushes WHERE type = 'push' AND ${predicate} ORDER BY timestamp DESC`,
+    `SELECT ${listData} AS data FROM pushes WHERE type = 'push' AND ${predicate} ${pageClause(values, page)}`,
     values,
   );
   return result.rows.map(rowToAction);
 };
 
-export const getPushes = async (q: Partial<PushQuery> = defaultPushQuery): Promise<Action[]> => {
+export const getPushes = async (
+  q: Partial<PushQuery> = defaultPushQuery,
+  page?: PushPage,
+): Promise<Action[]> => {
   const clauses: string[] = [];
   const values: unknown[] = [];
   for (const [key, value] of Object.entries(pickPushFilter(q))) {
@@ -91,7 +111,7 @@ export const getPushes = async (q: Partial<PushQuery> = defaultPushQuery): Promi
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
   const result = await query<{ data: unknown }>(
-    `SELECT ${listData} AS data FROM pushes ${where} ORDER BY timestamp DESC`,
+    `SELECT ${listData} AS data FROM pushes ${where} ${pageClause(values, page)}`,
     values,
   );
   return result.rows.map(rowToAction);

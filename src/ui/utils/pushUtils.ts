@@ -16,6 +16,7 @@
 
 import { DateTime } from 'luxon';
 import { CommitData, PushData, TagData } from '../../types/models';
+import type { CommitData as StoredCommitData, CommitSummary } from '../../proxy/processors/types';
 import { trimPrefixRefsHeads, trimTrailingDotGit } from '../../db/helper';
 
 /**
@@ -28,6 +29,25 @@ export const isTagPush = (pushData: PushData): boolean => {
     pushData?.tags && pushData.tags.length > 0 && pushData?.tagData && pushData.tagData.length > 0,
   );
 };
+
+type CommitListFields = { commitData?: StoredCommitData[]; commitSummary?: CommitSummary };
+
+/**
+ * Head commit metadata of a push row. List responses carry `commitSummary` instead of
+ * `commitData`; detail responses carry both.
+ * @param {CommitListFields} row - A push from a list or detail response
+ * @return {CommitSummary['head']} The head commit's metadata, if recorded
+ */
+export const listHeadCommit = (row: CommitListFields): CommitSummary['head'] =>
+  row.commitData?.[0] ?? row.commitSummary?.head;
+
+/**
+ * Number of commits in a push row from a list or detail response.
+ * @param {CommitListFields} row - A push from a list or detail response
+ * @return {number} The number of commits recorded
+ */
+export const listCommitCount = (row: CommitListFields): number =>
+  row.commitData?.length || row.commitSummary?.count || 0;
 
 /**
  * Type guard to distinguish TagData from CommitData
