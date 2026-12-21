@@ -63,7 +63,8 @@ jobs:
           elif [ "$REF_NAME" = "main" ]; then
             tags="$image:main"
           else
-            tags="$image:$(echo "$REF_NAME" | tr -c 'A-Za-z0-9_.\n-' '-'),$image:sha-${GITHUB_SHA::7}"
+            branch_tag="$(echo "$REF_NAME" | tr -c 'A-Za-z0-9_.\n-' '-')"
+            tags="$image:${branch_tag:0:128},$image:sha-${GITHUB_SHA::7}"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
